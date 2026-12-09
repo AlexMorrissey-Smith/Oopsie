@@ -1,6 +1,7 @@
 //! Project tasks: `cargo xtask <task>`.
 //!
-//! - `bundle`: builds the release app and wraps it as `target/Oopsie.app` (macOS).
+//! - `bundle`: builds the release app and wraps it as `target/Oopsie.app` (macOS). Set
+//!   `OOPSIE_SIGN_ID` to a Developer ID identity to sign it for distribution.
 //! - `copy-lint`: fails if words a photographer wouldn't know appear in main-path UI text
 //!   (`AGENTS.md §2.3`).
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -260,10 +261,26 @@ fn bundle() -> Result<(), String> {
         version = env!("CARGO_PKG_VERSION"),
     );
     std::fs::write(contents.join("Info.plist"), plist).map_err(|e| format!("Info.plist: {e}"))?;
-    // Ad-hoc signature so macOS keeps permission answers between launches of the same build.
-    run(Command::new("codesign")
-        .args(["--force", "--deep", "--sign", "-"])
-        .arg(&app))?;
+    // With OOPSIE_SIGN_ID set (a "Developer ID Application: ..." identity in the keychain), sign
+    // for distribution: hardened runtime and a secure timestamp. Otherwise sign ad hoc, so macOS
+    // keeps permission answers between launches of the same build.
+    match std::env::var("OOPSIE_SIGN_ID")
+        .ok()
+        .filter(|s| !s.is_empty())
+    {
+        Some(id) => {
+            run(Command::new("codesign")
+                .args(["--force", "--options", "runtime", "--timestamp", "--sign"])
+                .arg(&id)
+                .arg(&app))?;
+            run(Command::new("codesign")
+                .args(["--verify", "--strict", "--verbose=2"])
+                .arg(&app))?;
+        }
+        None => run(Command::new("codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(&app))?,
+    }
     println!("{}", app.display());
     Ok(())
 }
