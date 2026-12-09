@@ -11,6 +11,9 @@
  * builds without dfxml.c and defines that hook here, so every carved file reaches Rust with its
  * byte runs while its location list is still intact.
  */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* fopencookie on glibc */
+#endif
 #ifdef HAVE_CONFIG_H
 #include <config.h>
 #endif
@@ -45,7 +48,20 @@
 /* photorec_check_header.h calls Sleep() on Windows. */
 #include <windows.h>
 #endif
+/* PhotoRec writes each file it finds to disk, then reads it back once to check it. Oopsie
+ * reads found files straight from the source instead, so on macOS and Linux the file is never
+ * written: the handle PhotoRec opens is redirected to oopsie_open_found() below, whose writes
+ * are dropped and whose reads come from the source, through the file's location list. The
+ * bytes are the same ones a written copy would hold. Elsewhere the copy is written as before. */
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__GLIBC__)
+#define OOPSIE_NO_COPIES 1
+static FILE *oopsie_open_found(const char *name, const char *mode);
+#define fopen(name, mode) oopsie_open_found(name, mode)
+#endif
 #include "photorec_check_header.h"
+#ifdef OOPSIE_NO_COPIES
+#undef fopen
+#endif
 
 #include "oopsie_carve.h"
 
@@ -57,6 +73,164 @@ extern file_enable_t array_file_enable[];
 /* One carve per process: PhotoRec keeps global state. */
 static const oopsie_carve_cfg *g_cfg = NULL;
 static int g_stop = 0;
+
+#ifdef OOPSIE_NO_COPIES
+/* The file being carved and the disk it comes from, for oopsie_open_found(). */
+static file_recovery_t *g_found = NULL;
+static disk_t *g_found_disk = NULL;
+
+/* An open found file: where stdio is in it, and how far it has been written. */
+typedef struct
+{
+  uint64_t pos;
+  uint64_t end;
+} oopsie_found_file;
+
+/* Reads up to len bytes of the found file from pos, following its location list. */
+static long found_read_at(uint64_t pos, char *buf, uint64_t len)
+{
+  struct td_list_head *tmp;
+  uint64_t base = 0;
+  uint64_t done = 0;
+  if (g_found == NULL || g_found_disk == NULL)
+    return -1;
+  td_list_for_each(tmp, &g_found->location.list)
+  {
+    const alloc_list_t *e = td_list_entry_const(tmp, const alloc_list_t, list);
+    uint64_t run_len;
+    if (e->data == 0 || e->end < e->start)
+      continue;
+    run_len = e->end - e->start + 1;
+    if (pos + done < base + run_len && done < len)
+    {
+      const uint64_t in_run = pos + done - base;
+      uint64_t take = run_len - in_run;
+      if (take > len - done)
+        take = len - done;
+      while (take > 0)
+      {
+        const unsigned int chunk = take > (1u << 20) ? (1u << 20) : (unsigned int)take;
+        if (g_found_disk->pread(g_found_disk, buf + done, chunk, e->start + (pos + done - base)) !=
+            (int)chunk)
+          memset(buf + done, 0, chunk);
+        done += chunk;
+        take -= chunk;
+      }
+    }
+    base += run_len;
+    if (done >= len)
+      break;
+  }
+  return (long)done;
+}
+
+static long found_read(oopsie_found_file *f, char *buf, uint64_t len)
+{
+  long got;
+  if (f->pos >= f->end)
+    return 0;
+  if (len > f->end - f->pos)
+    len = f->end - f->pos;
+  got = found_read_at(f->pos, buf, len);
+  if (got > 0)
+    f->pos += (uint64_t)got;
+  return got;
+}
+
+static long found_write(oopsie_found_file *f, uint64_t len)
+{
+  f->pos += len;
+  if (f->pos > f->end)
+    f->end = f->pos;
+  return (long)len;
+}
+
+static int found_seek(oopsie_found_file *f, int64_t *off, int whence)
+{
+  int64_t base = 0;
+  if (whence == SEEK_CUR)
+    base = (int64_t)f->pos;
+  else if (whence == SEEK_END)
+    base = (int64_t)f->end;
+  if (base + *off < 0)
+  {
+    errno = EINVAL;
+    return -1;
+  }
+  f->pos = (uint64_t)(base + *off);
+  *off = (int64_t)f->pos;
+  return 0;
+}
+
+#if defined(__GLIBC__) && !defined(__APPLE__)
+static ssize_t cookie_read(void *c, char *buf, size_t len)
+{
+  return found_read((oopsie_found_file *)c, buf, len);
+}
+static ssize_t cookie_write(void *c, const char *buf, size_t len)
+{
+  (void)buf;
+  return found_write((oopsie_found_file *)c, len);
+}
+static int cookie_seek(void *c, off64_t *off, int whence)
+{
+  int64_t o = *off;
+  const int r = found_seek((oopsie_found_file *)c, &o, whence);
+  *off = o;
+  return r;
+}
+static int cookie_close(void *c)
+{
+  free(c);
+  return 0;
+}
+#else
+static int cookie_read(void *c, char *buf, int len)
+{
+  return len < 0 ? -1 : (int)found_read((oopsie_found_file *)c, buf, (uint64_t)len);
+}
+static int cookie_write(void *c, const char *buf, int len)
+{
+  (void)buf;
+  return len < 0 ? -1 : (int)found_write((oopsie_found_file *)c, (uint64_t)len);
+}
+static fpos_t cookie_seek(void *c, fpos_t off, int whence)
+{
+  int64_t o = (int64_t)off;
+  return found_seek((oopsie_found_file *)c, &o, whence) == 0 ? (fpos_t)o : (fpos_t)-1;
+}
+static int cookie_close(void *c)
+{
+  free(c);
+  return 0;
+}
+#endif
+
+/* Opens the file PhotoRec carves, without creating anything on disk. Falls back to a real
+ * file when the carve pass hasn't said which file this is. */
+static FILE *oopsie_open_found(const char *name, const char *mode)
+{
+  oopsie_found_file *f;
+  FILE *handle;
+  if (g_found == NULL || g_found_disk == NULL)
+    return fopen(name, mode);
+  f = (oopsie_found_file *)calloc(1, sizeof(*f));
+  if (f == NULL)
+    return NULL;
+#if defined(__GLIBC__) && !defined(__APPLE__)
+  {
+    cookie_io_functions_t io = {cookie_read, cookie_write, cookie_seek, cookie_close};
+    handle = fopencookie(f, mode, io);
+  }
+#else
+  (void)mode;
+  handle = funopen(f, cookie_read, cookie_write, cookie_seek, cookie_close);
+#endif
+  if (handle == NULL)
+    free(f);
+  return handle;
+}
+#endif
 
 /* ---------------------------------------------------------------- the read-only disk */
 
@@ -373,6 +547,10 @@ static pstatus_t oopsie_carve_pass(struct ph_param *params, const struct ph_opti
   memset(&file_recovery, 0, sizeof(file_recovery));
   reset_file_recovery(&file_recovery);
   file_recovery.blocksize = blocksize;
+#ifdef OOPSIE_NO_COPIES
+  g_found = &file_recovery;
+  g_found_disk = params->disk;
+#endif
   buffer_start = (unsigned char *)MALLOC(buffer_size);
   buffer_olddata = buffer_start;
   buffer = buffer_olddata + blocksize;
@@ -644,6 +822,9 @@ int oopsie_carve(const oopsie_carve_cfg *cfg)
       }
       default:
         ind_stop = oopsie_carve_pass(&params, &options, &list_search_space);
+#ifdef OOPSIE_NO_COPIES
+        g_found = NULL; /* the pass's file_recovery is gone */
+#endif
         break;
     }
     switch (ind_stop)

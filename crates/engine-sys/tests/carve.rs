@@ -8,6 +8,9 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Cursor};
 use std::sync::Mutex;
 
+/// Whether this platform carves without writing copies (see the shim).
+const NO_COPIES: bool = cfg!(any(target_os = "macos", target_os = "linux"));
+
 // PhotoRec has global state: one carve per process at a time.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
@@ -31,14 +34,14 @@ impl CarveSource for Mem {
 #[derive(Default)]
 struct Collect {
     files: Vec<CarvedFile>,
-    staged_bytes: Vec<Vec<u8>>,
+    /// The copy each file left on disk, if any.
+    staged_bytes: Vec<Option<Vec<u8>>>,
     progress_calls: u32,
 }
 
 impl CarveSink for Collect {
     fn file(&mut self, file: CarvedFile) {
-        self.staged_bytes
-            .push(std::fs::read(&file.staged).unwrap_or_default());
+        self.staged_bytes.push(std::fs::read(&file.staged).ok());
         self.files.push(file);
     }
     fn progress(&mut self, _pass: u32, _offset: u64, _total: u64, _files: u32) -> Control {
@@ -105,6 +108,18 @@ fn carves_jpegs_and_pngs_byte_exact() {
     .unwrap();
     assert_eq!(end, CarveEnd::Finished);
     assert!(sink.progress_calls > 0);
+    if NO_COPIES {
+        // The staging folders exist, but hold no files.
+        let mut files = 0;
+        for e in std::fs::read_dir(stage.path()).unwrap().flatten() {
+            if e.path().is_dir() {
+                files += std::fs::read_dir(e.path()).unwrap().count();
+            } else {
+                files += 1;
+            }
+        }
+        assert_eq!(files, 0, "the carve wrote files");
+    }
 
     for (i, original) in originals.iter().enumerate() {
         let found = sink
@@ -113,11 +128,14 @@ fn carves_jpegs_and_pngs_byte_exact() {
             .position(|f| f.runs.first().map(|r| r.offset) == Some(placed[i]))
             .unwrap_or_else(|| panic!("file {i} at {} not found; got {:?}", placed[i], sink.files));
         let file = &sink.files[found];
-        assert_eq!(
-            sha(&sink.staged_bytes[found]),
-            sha(original),
-            "staged copy of file {i}"
-        );
+        // On macOS and Linux nothing is written: found files are read back from the source.
+        match (&sink.staged_bytes[found], NO_COPIES) {
+            (Some(_), true) => panic!("file {i} was copied to disk"),
+            (Some(copy), false) => assert_eq!(sha(copy), sha(original), "staged copy of file {i}"),
+            (None, false) => panic!("file {i} has no staged copy"),
+            (None, true) => {}
+        }
+        assert_eq!(file.size, original.len() as u64, "size of file {i}");
         // Reading the runs back from the source gives the same bytes.
         let mut from_runs = Vec::new();
         for r in &file.runs {

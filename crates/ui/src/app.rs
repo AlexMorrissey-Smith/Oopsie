@@ -713,6 +713,7 @@ impl App {
             }
         };
         let work = work_dir();
+        claim_work_dir(&work);
         self.work = Some(work.clone());
         let options = ScanOptions {
             worker_exe: self.worker_exe.clone(),
@@ -1108,20 +1109,38 @@ fn home() -> PathBuf {
 /// How a scan's working folder name starts.
 const WORK_PREFIX: &str = "scan-"; // copy-lint: not shown
 
+/// The file in a working folder that names the process using it.
+const OWNER_FILE: &str = "owner"; // copy-lint: not shown
+
+/// Marks `dir` as this process's working folder, for [`clean_old_work_dirs`].
+fn claim_work_dir(dir: &std::path::Path) {
+    if std::fs::create_dir_all(dir).is_ok() {
+        let _ = std::fs::write(dir.join(OWNER_FILE), std::process::id().to_string());
+    }
+}
+
 /// Removes working folders left by earlier runs that ended without cleaning up (a crash, a
-/// forced quit). Folders from the last day are kept, in case another copy of Oopsie is running.
+/// forced quit): those whose owner has stopped running, and any older than a day.
 pub fn clean_old_work_dirs() {
-    let Ok(entries) = std::fs::read_dir(std::env::temp_dir().join("Oopsie")) else {
+    clean_work_dirs_in(&std::env::temp_dir().join("Oopsie"));
+}
+
+fn clean_work_dirs_in(root: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
     let now = std::time::SystemTime::now();
     for e in entries.flatten() {
-        let old = e
-            .metadata()
-            .and_then(|m| m.modified())
+        let owner_gone = std::fs::read_to_string(e.path().join(OWNER_FILE))
             .ok()
-            .and_then(|t| now.duration_since(t).ok())
-            .is_some_and(|age| age > Duration::from_secs(24 * 3600));
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .is_some_and(|pid| pid != std::process::id() && !oopsie_platform::process_alive(pid));
+        let old = owner_gone
+            || e.metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| now.duration_since(t).ok())
+                .is_some_and(|age| age > Duration::from_secs(24 * 3600));
         let ours = e.file_name().to_string_lossy().starts_with(WORK_PREFIX);
         if old && ours {
             let _ = std::fs::remove_dir_all(e.path());
@@ -1180,5 +1199,31 @@ pub fn verdict_words(v: &Verdict) -> Option<&str> {
     match v {
         Verdict::PartlyDamaged(why) | Verdict::ProbablyDamaged(why) => Some(why.as_str()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_removes_folders_whose_owner_is_gone() {
+        let root = tempfile::tempdir().unwrap_or_else(|_| std::process::abort());
+        let mine = root.path().join(format!("{WORK_PREFIX}1"));
+        let gone = root.path().join(format!("{WORK_PREFIX}2"));
+        let unknown = root.path().join(format!("{WORK_PREFIX}3"));
+        let other = root.path().join("not-a-scan");
+        claim_work_dir(&mine);
+        let _ = std::fs::create_dir_all(&gone);
+        // No process has this id: ids are far smaller.
+        let _ = std::fs::write(gone.join(OWNER_FILE), "4000000000");
+        let _ = std::fs::create_dir_all(&unknown);
+        let _ = std::fs::create_dir_all(&other);
+        let _ = std::fs::write(other.join(OWNER_FILE), "4000000000");
+        clean_work_dirs_in(root.path());
+        assert!(mine.exists(), "this process's folder stays");
+        assert!(!gone.exists(), "a dead owner's folder goes");
+        assert!(unknown.exists(), "a recent folder with no owner stays");
+        assert!(other.exists(), "folders that aren't Oopsie's scans stay");
     }
 }

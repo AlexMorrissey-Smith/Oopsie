@@ -2,8 +2,9 @@
 //!
 //! [`carve`] runs PhotoRec's passes over a source that Rust reads. The engine never writes to
 //! the source: the disk the shim builds rejects every write (`AGENTS.md §2.1`). Each file it
-//! finds is staged in a folder the caller chose, then reported with its byte runs on the
-//! source, so the caller can index it and delete the staged copy.
+//! finds is reported with its byte runs on the source. On macOS and Linux nothing else is
+//! written: when PhotoRec reads a found file back to check it, the bytes come from the source.
+//! Elsewhere the file is also staged in a folder the caller chose, for the caller to delete.
 //!
 //! PhotoRec keeps global state, so only one carve can run in a process at a time. Oopsie runs
 //! each carve in its own worker process.
@@ -58,7 +59,9 @@ pub struct Run {
 /// One file the engine carved.
 #[derive(Debug, Clone)]
 pub struct CarvedFile {
-    /// The staged copy. The caller owns it and should delete it once indexed.
+    /// Where the staged copy would be. On macOS and Linux none is written (found files are
+    /// read back from the source), so this path usually doesn't exist. Where it does, the
+    /// caller owns it and should delete it once indexed.
     pub staged: PathBuf,
     /// The file type's extension, as PhotoRec names it (`jpg`, `cr2`, `mov`).
     pub ext: String,

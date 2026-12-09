@@ -385,8 +385,19 @@ fn run(
                             let id = next_id.fetch_add(1, Ordering::SeqCst);
                             let mut f = carved(id, &ext, size, runs);
                             let _ = tx.send(ScanEvent::Found(Box::new(f.clone())));
-                            check_staged(&mut f, &staged, &options.inspector, &thumbs);
-                            let _ = std::fs::remove_file(&staged);
+                            if staged.exists() {
+                                check_staged(&mut f, &staged, &options.inspector, &thumbs);
+                                let _ = std::fs::remove_file(&staged);
+                            } else {
+                                // The usual case: the engine kept no copy (see engine-sys), so
+                                // check the file where it sits on the drive.
+                                check_from_source(
+                                    &mut f,
+                                    source.as_ref(),
+                                    &options.inspector,
+                                    &thumbs,
+                                );
+                            }
                             if let Some(o) = f.first_offset() {
                                 carved_at.insert(o, f.clone());
                             }

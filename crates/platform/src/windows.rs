@@ -68,6 +68,24 @@ pub(crate) fn geometry(file: &File) -> io::Result<(u64, u32)> {
     Ok((u64::try_from(len.Length).unwrap_or(0), block))
 }
 
+pub(crate) fn process_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    // SAFETY: OpenProcess takes plain values; a null handle means it failed.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return false;
+    }
+    let mut code = 0u32;
+    // SAFETY: `handle` is a valid process handle we own; `code` is a valid out pointer.
+    let ok = unsafe { GetExitCodeProcess(handle, &mut code) };
+    // SAFETY: `handle` came from OpenProcess and is closed once.
+    unsafe { CloseHandle(handle) };
+    ok != 0 && code == STILL_ACTIVE as u32
+}
+
 pub(crate) fn is_elevated() -> bool {
     // SAFETY: IsUserAnAdmin takes no arguments and only reads the process token.
     unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }

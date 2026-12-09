@@ -93,6 +93,18 @@ pub fn run_open_helper(path: &str) -> io::Result<()> {
     unix::run_open_helper(path)
 }
 
+/// True while a process with this id is running.
+pub fn process_alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        unix::process_alive(pid)
+    }
+    #[cfg(windows)]
+    {
+        windows::process_alive(pid)
+    }
+}
+
 /// True when the process runs with administrator rights (Windows) or as root (Unix).
 pub fn is_elevated() -> bool {
     #[cfg(unix)]
