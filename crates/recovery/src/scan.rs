@@ -528,6 +528,11 @@ fn read_capped(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// The inspector this build of the library offers. Until previews land it checks nothing.
+pub fn default_inspector() -> Inspector {
+    no_inspector()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,9 +588,4 @@ mod tests {
         }
         assert!(done);
     }
-}
-
-/// The inspector this build of the library offers. Until previews land it checks nothing.
-pub fn default_inspector() -> Inspector {
-    no_inspector()
 }
