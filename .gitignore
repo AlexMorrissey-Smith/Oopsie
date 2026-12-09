@@ -4,3 +4,4 @@
 *.img
 *.dd
 .DS_Store
+/.claude/
