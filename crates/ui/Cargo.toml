@@ -18,6 +18,7 @@ rfd = "0.18"
 [dev-dependencies]
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot", "eframe"] }
 tempfile.workspace = true
+fatfs = { version = "0.3", default-features = false, features = ["std", "alloc"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [lints.clippy]

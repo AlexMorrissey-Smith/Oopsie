@@ -1451,47 +1451,81 @@ fn lost_parts(app: &mut App, ui: &mut Ui, t: &Theme) {
             width,
         );
         gap(ui, 24.0);
-        match &app.lost {
-            None => {
-                if w::primary(ui, "Look for partitions").clicked() {
-                    app.find_lost();
+        if app.repair.is_some() {
+            repair_confirm(app, ui, t, &name, width);
+        } else if app.finding_lost() {
+            w::text(
+                ui,
+                Text::Body,
+                "Looking. This takes a minute or two on a large drive.",
+                t.text_dim,
+                width,
+            );
+        } else {
+            match app.lost.clone() {
+                None => {
+                    if w::primary(ui, "Look for partitions").clicked() {
+                        app.find_lost();
+                    }
                 }
-            }
-            Some(list) if list.is_empty() => {
-                w::text(
-                    ui,
-                    Text::Body,
-                    "No file systems were found. A deep search can still find photos by their contents.",
-                    t.text_dim,
-                    width,
-                );
-            }
-            Some(list) => {
-                for v in list.clone() {
-                    let title = format!(
-                        "{:?} at {} MB, {}",
-                        v.format,
-                        v.offset / 1_000_000,
-                        human_size(v.size)
+                Some(list) if list.is_empty() => {
+                    w::text(
+                        ui,
+                        Text::Body,
+                        "No file systems were found. A deep search can still find photos by their contents.",
+                        t.text_dim,
+                        width,
                     );
-                    let mut sub = v.label.clone().unwrap_or_else(|| "No label".into());
-                    if !v.listed {
-                        sub.push_str(". Not in the partition table");
-                    }
-                    if !v.structure_ok {
-                        sub.push_str(". Its structure doesn't fully check out");
-                    }
-                    w::answer(ui, &title, &sub, width);
-                    gap(ui, 4.0);
                 }
-                gap(ui, 16.0);
-                w::text(
-                    ui,
-                    Text::Small,
-                    "Oopsie's search reads inside these on its own; you don't need to repair the drive to get files back.",
-                    t.text_faint,
-                    width,
-                );
+                Some(list) => {
+                    for v in list {
+                        let title = format!(
+                            "{} at {} MB, {}",
+                            v.format.name(),
+                            v.offset / 1_000_000,
+                            human_size(v.size)
+                        );
+                        let mut sub = v.label.clone().unwrap_or_else(|| "No label".into());
+                        if !v.listed {
+                            sub.push_str(". Not in the partition table");
+                        }
+                        if !v.structure_ok {
+                            sub.push_str(". Its structure doesn't fully check out");
+                        }
+                        w::answer(ui, &title, &sub, width);
+                        if !v.listed
+                            && v.offset > 0
+                            && app.can_repair()
+                            && w::link(
+                                ui,
+                                Text::Small,
+                                "Repair the partition table to list this one",
+                            )
+                            .clicked()
+                        {
+                            app.begin_repair(v.clone());
+                        }
+                        gap(ui, 8.0);
+                    }
+                    gap(ui, 16.0);
+                    w::text(
+                        ui,
+                        Text::Small,
+                        "Oopsie's search reads inside these on its own; you don't need to repair the drive to get files back.",
+                        t.text_faint,
+                        width,
+                    );
+                    if !app.can_repair() {
+                        gap(ui, 6.0);
+                        w::text(
+                            ui,
+                            Text::Small,
+                            "Repair works on a safe copy, never on the drive itself. Make a safe copy first, open it here, then repair the copy.",
+                            t.text_faint,
+                            width,
+                        );
+                    }
+                }
             }
         }
         if let Some(p) = &app.problem {
@@ -1499,4 +1533,101 @@ fn lost_parts(app: &mut App, ui: &mut Ui, t: &Theme) {
             w::text(ui, Text::Body, p, t.warning_text, width);
         }
     });
+}
+
+/// The typed confirmation for a partition table repair, and its result.
+fn repair_confirm(app: &mut App, ui: &mut Ui, t: &Theme, name: &str, width: f32) {
+    let Some(r) = app.repair.clone() else { return };
+    let v = &r.volume;
+    w::text(
+        ui,
+        Text::Heading,
+        format!("Repair {name}"),
+        t.text_body,
+        width,
+    );
+    gap(ui, 8.0);
+    let what = format!(
+        "Oopsie writes a new partition table to the first sector of this disk image, listing the {} volume at {} MB. Nothing else changes. The current first sector is saved first to {}.",
+        v.format.name(),
+        v.offset / 1_000_000,
+        pretty_path(&r.backup)
+    );
+    w::text(ui, Text::Body, &what, t.text_dim, width);
+    gap(ui, 16.0);
+    match &r.result {
+        Some(Ok(())) => {
+            w::text(
+                ui,
+                Text::Strong,
+                "Repaired. The volume is listed now.",
+                t.text_body,
+                width,
+            );
+            gap(ui, 6.0);
+            w::text(
+                ui,
+                Text::Body,
+                format!(
+                    "To undo it, write the saved sector in {} back to the start of the image.",
+                    pretty_path(&r.backup)
+                ),
+                t.text_dim,
+                width,
+            );
+            gap(ui, 16.0);
+            if w::secondary(ui, "Done").clicked() {
+                app.repair = None;
+                app.find_lost();
+            }
+        }
+        Some(Err(e)) => {
+            w::text(
+                ui,
+                Text::Body,
+                format!("Nothing was changed: {e}."),
+                t.warning_text,
+                width,
+            );
+            gap(ui, 16.0);
+            if w::secondary(ui, "Back to the list").clicked() {
+                app.repair = None;
+            }
+        }
+        None => {
+            w::text(
+                ui,
+                Text::Body,
+                format!("Type {name} to confirm."),
+                t.text_soft,
+                width,
+            );
+            gap(ui, 8.0);
+            if let Some(rr) = app.repair.as_mut() {
+                ui.add(
+                    egui::TextEdit::singleline(&mut rr.typed)
+                        .desired_width(width.min(420.0))
+                        .hint_text(name),
+                );
+            }
+            gap(ui, 16.0);
+            let ready = app
+                .repair
+                .as_ref()
+                .is_some_and(|rr| rr.typed.trim() == name);
+            ui.horizontal(|ui| {
+                let clicked = ui
+                    .add_enabled_ui(ready, |ui| w::primary(ui, "Repair the partition table"))
+                    .inner
+                    .clicked();
+                if clicked && ready {
+                    app.apply_repair();
+                }
+                ui.add_space(12.0);
+                if w::quiet(ui, "Cancel").clicked() {
+                    app.repair = None;
+                }
+            });
+        }
+    }
 }

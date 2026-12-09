@@ -2513,6 +2513,7 @@ dependencies = [
  "crossbeam-channel",
  "eframe",
  "egui_kittest",
+ "fatfs",
  "image",
  "oopsie-platform",
  "oopsie-recovery",

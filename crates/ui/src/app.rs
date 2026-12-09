@@ -7,6 +7,7 @@ use oopsie_recovery::drives;
 use oopsie_recovery::image::{CellStatus, ImageOptions, ImageProgress, Imager};
 use oopsie_recovery::model::{Drive, DriveKind, Found, Kind, ScanEvent, Stage, Verdict};
 use oopsie_recovery::naming::Layout;
+use oopsie_recovery::partition::FoundVolume;
 use oopsie_recovery::recover::{self, Go, Receipt, RecoverOptions};
 use oopsie_recovery::scan::{Inspector, ScanJob, ScanOptions, ScanTarget};
 use oopsie_ui_kit::draw::{Cell, MAP_CELLS};
@@ -157,13 +158,29 @@ pub struct App {
     /// Where the safe copy goes.
     pub copy_path: Option<PathBuf>,
     /// Lost parts of a drive, once looked for.
-    pub lost: Option<Vec<oopsie_recovery::partition::FoundVolume>>,
+    pub lost: Option<Vec<FoundVolume>>,
+    lost_rx: Option<Receiver<Result<Vec<FoundVolume>, String>>>,
+    /// A repair being confirmed or done.
+    pub repair: Option<Repair>,
     /// Show the computer's own drives on the start screen.
     pub show_all: bool,
     /// The inspector for found files.
     inspector: Inspector,
     /// The program to start as the deep-search worker.
     worker_exe: PathBuf,
+}
+
+/// A partition-table repair on a disk image, from confirmation to result.
+#[derive(Debug, Clone)]
+pub struct Repair {
+    /// The volume the new table will list.
+    pub volume: FoundVolume,
+    /// What the person has typed to confirm.
+    pub typed: String,
+    /// Where the current first sector is saved before anything changes.
+    pub backup: PathBuf,
+    /// The outcome, once tried.
+    pub result: Option<Result<(), String>>,
 }
 
 enum SaveMsg {
@@ -219,6 +236,8 @@ impl App {
             copy: None,
             copy_path: None,
             lost: None,
+            lost_rx: None,
+            repair: None,
             show_all: false,
             inspector,
             worker_exe,
@@ -318,6 +337,17 @@ impl App {
                         }
                         break;
                     }
+                }
+            }
+        }
+        // Looking for lost parts.
+        if let Some(rx) = &self.lost_rx {
+            busy = true;
+            if let Ok(result) = rx.try_recv() {
+                self.lost_rx = None;
+                match result {
+                    Ok(v) => self.lost = Some(v),
+                    Err(e) => self.problem = Some(e),
                 }
             }
         }
@@ -763,23 +793,93 @@ impl App {
         self.copy_rx.is_some()
     }
 
-    /// Looks for lost parts of the chosen drive.
+    /// Looks for lost parts of the chosen drive, on a background thread.
     pub fn find_lost(&mut self) {
         let Some(d) = self.chosen.clone() else { return };
-        let result = if d.kind == DriveKind::DiskImage {
-            oopsie_recovery::source::ImageSource::open(std::path::Path::new(&d.path))
+        self.problem = None;
+        self.lost = None;
+        self.repair = None;
+        let (tx, rx) = unbounded();
+        std::thread::spawn(move || {
+            let result = if d.kind == DriveKind::DiskImage {
+                oopsie_recovery::source::ImageSource::open(std::path::Path::new(&d.path))
+                    .map(|s| oopsie_recovery::partition::find_lost(&s))
+            } else {
+                oopsie_recovery::device::DeviceSource::open(
+                    &d.path,
+                    "Oopsie needs your permission to read this drive.",
+                )
                 .map(|s| oopsie_recovery::partition::find_lost(&s))
-        } else {
-            oopsie_recovery::device::DeviceSource::open(
-                &d.path,
-                "Oopsie needs your permission to read this drive.",
-            )
-            .map(|s| oopsie_recovery::partition::find_lost(&s))
+            };
+            let _ = tx.send(result.map_err(|e| refused_reason(&e)));
+        });
+        self.lost_rx = Some(rx);
+    }
+
+    /// True while looking for lost parts.
+    pub fn finding_lost(&self) -> bool {
+        self.lost_rx.is_some()
+    }
+
+    /// True when the chosen drive can be repaired here. Only disk images (including safe
+    /// copies) can: Oopsie never writes to a card or drive (`AGENTS.md §2.1`).
+    pub fn can_repair(&self) -> bool {
+        self.chosen
+            .as_ref()
+            .is_some_and(|d| d.kind == DriveKind::DiskImage)
+    }
+
+    /// Starts confirming a repair that lists `volume`.
+    pub fn begin_repair(&mut self, volume: FoundVolume) {
+        let name = self
+            .chosen
+            .as_ref()
+            .map(|d| d.name.clone())
+            .unwrap_or_default();
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let file = format!(
+            "{} first sector {stamp}.bin", // copy-lint: not shown (expert repair only)
+            oopsie_recovery::naming::sanitize(&name)
+        );
+        self.repair = Some(Repair {
+            volume,
+            typed: String::new(),
+            backup: home().join("Oopsie backups").join(file),
+            result: None,
+        });
+    }
+
+    /// Writes the repair after the person typed the name: saves the current first sector,
+    /// then writes the new one and reads it back.
+    pub fn apply_repair(&mut self) {
+        let Some(d) = self.chosen.clone() else { return };
+        let Some(r) = self.repair.as_mut() else {
+            return;
         };
-        match result {
-            Ok(v) => self.lost = Some(v),
-            Err(e) => self.problem = Some(refused_reason(&e)),
+        if d.kind != DriveKind::DiskImage || r.typed.trim() != d.name {
+            return;
         }
+        let path = std::path::Path::new(&d.path);
+        let result = (|| -> Result<(), String> {
+            use oopsie_recovery::partition::{FileWriter, apply_repair, plan_repair, write_backup};
+            let source =
+                oopsie_recovery::source::ImageSource::open(path).map_err(|e| e.to_string())?;
+            let plan = plan_repair(&source, &r.volume).map_err(|e| e.to_string())?;
+            drop(source);
+            if let Some(parent) = r.backup.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            write_backup(&plan, &r.backup).map_err(|e| e.to_string())?;
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(path)
+                .map_err(|e| e.to_string())?;
+            apply_repair(&mut FileWriter(file), &plan, &r.backup).map_err(|e| e.to_string())
+        })();
+        r.result = Some(result);
     }
 }
 
