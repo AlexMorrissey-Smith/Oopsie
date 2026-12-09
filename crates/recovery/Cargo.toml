@@ -12,6 +12,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 oopsie-platform.workspace = true
 oopsie-engine-sys.workspace = true
+kamadak-exif = "0.6"
+memchr = "2"
+jpeg-decoder = { version = "0.3", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "gif", "bmp", "webp"] }
 
 [dev-dependencies]
