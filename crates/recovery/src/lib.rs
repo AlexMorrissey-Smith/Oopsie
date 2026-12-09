@@ -13,6 +13,9 @@
 
 pub mod carve;
 pub mod device;
+pub mod drives;
 pub mod fs;
 pub mod model;
+pub mod naming;
+pub mod recover;
 pub mod source;

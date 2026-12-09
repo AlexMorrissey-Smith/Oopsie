@@ -70,11 +70,11 @@ impl DeviceSource {
         self.bad_blocks
             .fetch_add(len / u64::from(self.block).max(1), Ordering::Relaxed);
         if let Ok(mut v) = self.bad_areas.lock() {
-            if let Some(last) = v.last_mut() {
-                if last.0.saturating_add(last.1) == offset {
-                    last.1 = last.1.saturating_add(len);
-                    return;
-                }
+            if let Some(last) = v.last_mut()
+                && last.0.saturating_add(last.1) == offset
+            {
+                last.1 = last.1.saturating_add(len);
+                return;
             }
             if v.len() < MAX_BAD_AREAS {
                 v.push((offset, len));

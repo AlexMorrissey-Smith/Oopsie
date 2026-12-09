@@ -104,3 +104,15 @@ pub fn is_elevated() -> bool {
         windows::is_elevated()
     }
 }
+
+/// Free space in bytes on the volume holding `path`.
+pub fn free_space(path: &std::path::Path) -> io::Result<u64> {
+    #[cfg(unix)]
+    {
+        unix::free_space(path)
+    }
+    #[cfg(windows)]
+    {
+        windows::free_space(path)
+    }
+}
