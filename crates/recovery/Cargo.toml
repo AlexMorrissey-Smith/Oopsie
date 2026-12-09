@@ -10,6 +10,9 @@ publish = false
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+oopsie-platform.workspace = true
+oopsie-engine-sys.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "gif", "bmp", "webp"] }
 
 [dev-dependencies]
 tempfile.workspace = true

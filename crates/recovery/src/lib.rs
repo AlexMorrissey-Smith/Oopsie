@@ -11,6 +11,8 @@
     clippy::unreachable
 )]
 
+pub mod carve;
+pub mod device;
 pub mod fs;
 pub mod model;
 pub mod source;
