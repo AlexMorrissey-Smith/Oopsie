@@ -17,7 +17,7 @@
 #define HAVE_ATOLL 1
 
 /* Define to 1 if you have the <byteswap.h> header file. */
-/* #undef HAVE_BYTESWAP_H */
+#define HAVE_BYTESWAP_H 1
 
 /* Define to 1 if you have the 'chdir' function. */
 #define HAVE_CHDIR 1
@@ -26,7 +26,7 @@
 #define HAVE_CHMOD 1
 
 /* Define to 1 if you have the <curses.h> header file. */
-#define HAVE_CURSES_H 1
+/* #undef HAVE_CURSES_H (no curses UI in Oopsie) */
 
 /* Define to 1 if you have the <cygwin/fs.h> header file. */
 /* #undef HAVE_CYGWIN_FS_H */
@@ -68,7 +68,7 @@
 #define HAVE_DUP2 1
 
 /* Define to 1 if you have the <endian.h> header file. */
-/* #undef HAVE_ENDIAN_H */
+#define HAVE_ENDIAN_H 1
 
 /* Define to 1 if you have the <errno.h> header file. */
 #define HAVE_ERRNO_H 1
@@ -92,7 +92,7 @@
 #define HAVE_FDATASYNC 1
 
 /* Define to 1 if you have the <features.h> header file. */
-/* #undef HAVE_FEATURES_H */
+#define HAVE_FEATURES_H 1
 
 /* Define to 1 if you have the 'fseeko' function. */
 #define HAVE_FSEEKO 1
@@ -202,13 +202,13 @@
 #define HAVE_LSTAT 1
 
 /* Define to 1 if you have the <machine/endian.h> header file. */
-#define HAVE_MACHINE_ENDIAN_H 1
+/* #undef HAVE_MACHINE_ENDIAN_H */
 
 /* Define to 1 if you have the <malloc.h> header file. */
-/* #undef HAVE_MALLOC_H */
+#define HAVE_MALLOC_H 1
 
 /* Define to 1 if you have the 'memalign' function. */
-/* #undef HAVE_MEMALIGN */
+#define HAVE_MEMALIGN 1
 
 /* Define to 1 if you have the 'memchr' function. */
 #define HAVE_MEMCHR 1
@@ -224,16 +224,16 @@
 /* #undef HAVE_NCURSES */
 
 /* Define to 1 if you have the <ncursesw/curses.h> header file. */
-/* #undef HAVE_NCURSESW_CURSES_H */
+/* #undef HAVE_NCURSESW_CURSES_H (no curses UI in Oopsie) */
 
 /* Define to 1 if you have the <ncursesw/ncurses.h> header file. */
-/* #undef HAVE_NCURSESW_NCURSES_H */
+/* #undef HAVE_NCURSESW_NCURSES_H (no curses UI in Oopsie) */
 
 /* Define to 1 if you have the <ncurses/curses.h> header file. */
 /* #undef HAVE_NCURSES_CURSES_H */
 
 /* Define to 1 if you have the <ncurses.h> header file. */
-#define HAVE_NCURSES_H 1
+/* #undef HAVE_NCURSES_H (no curses UI in Oopsie) */
 
 /* Define to 1 if you have the <ncurses/ncurses.h> header file. */
 /* #undef HAVE_NCURSES_NCURSES_H */
@@ -260,13 +260,13 @@
 /* #undef HAVE_NTFS_VOLUME_STARTUP */
 
 /* Define to 0 if off64_t is not available */
-#define HAVE_OFF64_T 0
+#define HAVE_OFF64_T 1
 
 /* Define to 0 if paddr_t is not available */
 #define HAVE_PADDR_T 0
 
 /* Define to 1 if you have the 'posix_fadvise' function. */
-/* #undef HAVE_POSIX_FADVISE */
+#define HAVE_POSIX_FADVISE 1
 
 /* Define to 1 if you have the 'posix_memalign' function. */
 #define HAVE_POSIX_MEMALIGN 1
@@ -290,13 +290,13 @@
 /* #undef HAVE_REISERFS_FS_OPEN_FAST */
 
 /* Define to 1 if you have the <scsi/scsi.h> header file. */
-/* #undef HAVE_SCSI_SCSI_H */
+#define HAVE_SCSI_SCSI_H 1
 
 /* Define to 1 if you have the <scsi/scsi_ioctl.h> header file. */
-/* #undef HAVE_SCSI_SCSI_IOCTL_H */
+#define HAVE_SCSI_SCSI_IOCTL_H 1
 
 /* Define to 1 if you have the <scsi/sg.h> header file. */
-/* #undef HAVE_SCSI_SG_H */
+#define HAVE_SCSI_SG_H 1
 
 /* Define to 1 if you have the 'setenv' function. */
 #define HAVE_SETENV 1
@@ -417,7 +417,7 @@
 /* #undef HAVE_SYS_DKIO_H */
 
 /* Define to 1 if you have the <sys/endian.h> header file. */
-#define HAVE_SYS_ENDIAN_H 1
+/* #undef HAVE_SYS_ENDIAN_H */
 
 /* Define to 1 if you have the <sys/ioctl.h> header file. */
 #define HAVE_SYS_IOCTL_H 1
@@ -435,7 +435,7 @@
 #define HAVE_SYS_STAT_H 1
 
 /* Define to 1 if you have the <sys/sysmacros.h> header file. */
-/* #undef HAVE_SYS_SYSMACROS_H */
+#define HAVE_SYS_SYSMACROS_H 1
 
 /* Define to 1 if you have the <sys/time.h> header file. */
 #define HAVE_SYS_TIME_H 1
@@ -483,13 +483,13 @@
 /* #undef HAVE_UUID_CREATE */
 
 /* Define to 1 if you have the 'uuid_generate' function. */
-#define HAVE_UUID_GENERATE 1
+/* #undef HAVE_UUID_GENERATE */
 
 /* Define to 1 if you have the <uuid.h> header file. */
 /* #undef HAVE_UUID_H */
 
 /* Define to 1 if you have the <uuid/uuid.h> header file. */
-#define HAVE_UUID_UUID_H 1
+/* #undef HAVE_UUID_UUID_H */
 
 /* Define to 1 if you have the 'vsnprintf' function. */
 #define HAVE_VSNPRINTF 1
@@ -579,7 +579,7 @@
 /* #undef TARGET_BSD */
 
 /* Define for LINUX target */
-/* #undef TARGET_LINUX */
+#define TARGET_LINUX 1
 
 /* Define for SOLARIS target */
 /* #undef TARGET_SOLARIS */

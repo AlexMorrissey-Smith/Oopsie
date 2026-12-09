@@ -26,7 +26,7 @@
 #define HAVE_CHMOD 1
 
 /* Define to 1 if you have the <curses.h> header file. */
-#define HAVE_CURSES_H 1
+/* #undef HAVE_CURSES_H */
 
 /* Define to 1 if you have the <cygwin/fs.h> header file. */
 /* #undef HAVE_CYGWIN_FS_H */
@@ -89,7 +89,7 @@
 #define HAVE_FCNTL_H 1
 
 /* Define to 1 if you have the 'fdatasync' function. */
-#define HAVE_FDATASYNC 1
+/* #undef HAVE_FDATASYNC */
 
 /* Define to 1 if you have the <features.h> header file. */
 /* #undef HAVE_FEATURES_H */
@@ -98,7 +98,7 @@
 #define HAVE_FSEEKO 1
 
 /* Define to 1 if you have the 'fsync' function. */
-#define HAVE_FSYNC 1
+/* #undef HAVE_FSYNC */
 
 /* Define to 1 if you have the 'ftello' function. */
 #define HAVE_FTELLO 1
@@ -110,16 +110,16 @@
 #define HAVE_GETCWD 1
 
 /* Define to 1 if you have the 'geteuid' function. */
-#define HAVE_GETEUID 1
+/* #undef HAVE_GETEUID */
 
 /* Define to 1 if you have the 'getpwuid' function. */
-#define HAVE_GETPWUID 1
+/* #undef HAVE_GETPWUID */
 
 /* Define to 1 if you have the <giconv.h> header file. */
 /* #undef HAVE_GICONV_H */
 
 /* Define to 1 if you have the <glob.h> header file. */
-#define HAVE_GLOB_H 1
+/* #undef HAVE_GLOB_H */
 
 /* Define if you have the iconv() function and it works. */
 /* #undef HAVE_ICONV */
@@ -131,7 +131,7 @@
 #define HAVE_INTTYPES_H 1
 
 /* Define to 1 if you have the <io.h> header file. */
-/* #undef HAVE_IO_H */
+#define HAVE_IO_H 1
 
 /* Define to 1 if you have the <jpeglib.h> header file. */
 /* #undef HAVE_JPEGLIB_H */
@@ -184,28 +184,28 @@
 #define HAVE_LIMITS_H 1
 
 /* Define to 1 if you have the <linux/fs.h> header file. */
-#define HAVE_LINUX_FS_H 1
+/* #undef HAVE_LINUX_FS_H */
 
 /* Define to 1 if you have the <linux/hdreg.h> header file. */
-#define HAVE_LINUX_HDREG_H 1
+/* #undef HAVE_LINUX_HDREG_H */
 
 /* Define to 1 if you have the <linux/types.h> header file. */
-#define HAVE_LINUX_TYPES_H 1
+/* #undef HAVE_LINUX_TYPES_H */
 
 /* Define to 1 if you have the <locale.h> header file. */
 #define HAVE_LOCALE_H 1
 
 /* Define to 1 if you have the 'localtime_r' function. */
-#define HAVE_LOCALTIME_R 1
+/* #undef HAVE_LOCALTIME_R */
 
 /* Define to 1 if you have the 'lstat' function. */
-#define HAVE_LSTAT 1
+/* #undef HAVE_LSTAT */
 
 /* Define to 1 if you have the <machine/endian.h> header file. */
-#define HAVE_MACHINE_ENDIAN_H 1
+/* #undef HAVE_MACHINE_ENDIAN_H */
 
 /* Define to 1 if you have the <malloc.h> header file. */
-/* #undef HAVE_MALLOC_H */
+#define HAVE_MALLOC_H 1
 
 /* Define to 1 if you have the 'memalign' function. */
 /* #undef HAVE_MEMALIGN */
@@ -233,7 +233,7 @@
 /* #undef HAVE_NCURSES_CURSES_H */
 
 /* Define to 1 if you have the <ncurses.h> header file. */
-#define HAVE_NCURSES_H 1
+/* #undef HAVE_NCURSES_H */
 
 /* Define to 1 if you have the <ncurses/ncurses.h> header file. */
 /* #undef HAVE_NCURSES_NCURSES_H */
@@ -260,7 +260,7 @@
 /* #undef HAVE_NTFS_VOLUME_STARTUP */
 
 /* Define to 0 if off64_t is not available */
-#define HAVE_OFF64_T 0
+#define HAVE_OFF64_T 1
 
 /* Define to 0 if paddr_t is not available */
 #define HAVE_PADDR_T 0
@@ -269,22 +269,22 @@
 /* #undef HAVE_POSIX_FADVISE */
 
 /* Define to 1 if you have the 'posix_memalign' function. */
-#define HAVE_POSIX_MEMALIGN 1
+/* #undef HAVE_POSIX_MEMALIGN */
 
 /* Define to 1 if you have the 'pread' function. */
-#define HAVE_PREAD 1
+/* #undef HAVE_PREAD */
 
 /* Define if you have POSIX threads libraries and header files. */
 /* #undef HAVE_PTHREAD */
 
 /* Define to 1 if you have the <pwd.h> header file. */
-#define HAVE_PWD_H 1
+/* #undef HAVE_PWD_H */
 
 /* Define to 1 if you have the 'pwrite' function. */
-#define HAVE_PWRITE 1
+/* #undef HAVE_PWRITE */
 
 /* Define to 1 if you have the 'readlink' function. */
-#define HAVE_READLINK 1
+/* #undef HAVE_READLINK */
 
 /* Define to 1 if you have the 'reiserfs_fs_open_fast' function. */
 /* #undef HAVE_REISERFS_FS_OPEN_FAST */
@@ -299,7 +299,7 @@
 /* #undef HAVE_SCSI_SG_H */
 
 /* Define to 1 if you have the 'setenv' function. */
-#define HAVE_SETENV 1
+/* #undef HAVE_SETENV */
 
 /* Define to 1 if you have the <setjmp.h> header file. */
 #define HAVE_SETJMP_H 1
@@ -308,7 +308,7 @@
 #define HAVE_SETLOCALE 1
 
 /* Define to 1 if you have the 'sigaction' function. */
-#define HAVE_SIGACTION 1
+/* #undef HAVE_SIGACTION */
 
 /* Define to 1 if you have the 'signal' function. */
 #define HAVE_SIGNAL 1
@@ -338,7 +338,7 @@
 #define HAVE_STRCASECMP 1
 
 /* Define to 1 if you have the 'strcasestr' function. */
-#define HAVE_STRCASESTR 1
+/* #undef HAVE_STRCASESTR */
 
 /* Define to 1 if you have the 'strchr' function. */
 #define HAVE_STRCHR 1
@@ -359,7 +359,7 @@
 #define HAVE_STRNCASECMP 1
 
 /* Define to 1 if you have the 'strptime' function. */
-#define HAVE_STRPTIME 1
+/* #undef HAVE_STRPTIME */
 
 /* Define to 1 if you have the 'strrchr' function. */
 #define HAVE_STRRCHR 1
@@ -380,10 +380,10 @@
 /* #undef HAVE_STRUCT_DAL_OPS_DEV */
 
 /* Define to 1 if 'st_blksize' is a member of 'struct stat'. */
-#define HAVE_STRUCT_STAT_ST_BLKSIZE 1
+/* #undef HAVE_STRUCT_STAT_ST_BLKSIZE */
 
 /* Define to 1 if 'st_blocks' is a member of 'struct stat'. */
-#define HAVE_STRUCT_STAT_ST_BLOCKS 1
+/* #undef HAVE_STRUCT_STAT_ST_BLOCKS */
 
 /* Define to 1 if 'st_rdev' is a member of 'struct stat'. */
 #define HAVE_STRUCT_STAT_ST_RDEV 1
@@ -402,7 +402,7 @@
 
 /* Define to 1 if your 'struct stat' has 'st_blocks'. Deprecated, use
    'HAVE_STRUCT_STAT_ST_BLOCKS' instead. */
-#define HAVE_ST_BLOCKS 1
+/* #undef HAVE_ST_BLOCKS */
 
 /* Define to 1 if you have the <sys/cygwin.h> header file. */
 /* #undef HAVE_SYS_CYGWIN_H */
@@ -417,19 +417,19 @@
 /* #undef HAVE_SYS_DKIO_H */
 
 /* Define to 1 if you have the <sys/endian.h> header file. */
-#define HAVE_SYS_ENDIAN_H 1
+/* #undef HAVE_SYS_ENDIAN_H */
 
 /* Define to 1 if you have the <sys/ioctl.h> header file. */
-#define HAVE_SYS_IOCTL_H 1
+/* #undef HAVE_SYS_IOCTL_H */
 
 /* Define to 1 if you have the <sys/mount.h> header file. */
-#define HAVE_SYS_MOUNT_H 1
+/* #undef HAVE_SYS_MOUNT_H */
 
 /* Define to 1 if you have the <sys/param.h> header file. */
 #define HAVE_SYS_PARAM_H 1
 
 /* Define to 1 if you have the <sys/select.h> header file. */
-#define HAVE_SYS_SELECT_H 1
+/* #undef HAVE_SYS_SELECT_H */
 
 /* Define to 1 if you have the <sys/stat.h> header file. */
 #define HAVE_SYS_STAT_H 1
@@ -444,7 +444,7 @@
 #define HAVE_SYS_TYPES_H 1
 
 /* Define to 1 if you have the <sys/utsname.h> header file. */
-#define HAVE_SYS_UTSNAME_H 1
+/* #undef HAVE_SYS_UTSNAME_H */
 
 /* Define to 1 if you have the <sys/uuid.h> header file. */
 /* #undef HAVE_SYS_UUID_H */
@@ -453,7 +453,7 @@
 /* #undef HAVE_SYS_VTOC_H */
 
 /* Define to 1 if you have <sys/wait.h> that is POSIX.1 compatible. */
-#define HAVE_SYS_WAIT_H 1
+/* #undef HAVE_SYS_WAIT_H */
 
 /* Define to 1 if you have the <time.h> header file. */
 #define HAVE_TIME_H 1
@@ -465,7 +465,7 @@
 /* #undef HAVE_TOUCHWIN */
 
 /* Define to 1 if you have the 'uname' function. */
-#define HAVE_UNAME 1
+/* #undef HAVE_UNAME */
 
 /* Define to 1 if you have the <unistd.h> header file. */
 #define HAVE_UNISTD_H 1
@@ -483,13 +483,13 @@
 /* #undef HAVE_UUID_CREATE */
 
 /* Define to 1 if you have the 'uuid_generate' function. */
-#define HAVE_UUID_GENERATE 1
+/* #undef HAVE_UUID_GENERATE */
 
 /* Define to 1 if you have the <uuid.h> header file. */
 /* #undef HAVE_UUID_H */
 
 /* Define to 1 if you have the <uuid/uuid.h> header file. */
-#define HAVE_UUID_UUID_H 1
+/* #undef HAVE_UUID_UUID_H */
 
 /* Define to 1 if you have the 'vsnprintf' function. */
 #define HAVE_VSNPRINTF 1
@@ -504,16 +504,16 @@
 #define HAVE_WCTOMB 1
 
 /* Define to 1 if you have the <winbase.h> header file. */
-/* #undef HAVE_WINBASE_H */
+#define HAVE_WINBASE_H 1
 
 /* Define to 1 if you have the <windef.h> header file. */
-/* #undef HAVE_WINDEF_H */
+#define HAVE_WINDEF_H 1
 
 /* Define to 1 if you have the <windows.h> header file. */
-/* #undef HAVE_WINDOWS_H */
+#define HAVE_WINDOWS_H 1
 
 /* Define to 1 if you have the <winioctl.h> header file. */
-/* #undef HAVE_WINIOCTL_H */
+#define HAVE_WINIOCTL_H 1
 
 /* Define to 1 if you have the <zlib.h> header file. */
 #define HAVE_ZLIB_H 1
@@ -610,7 +610,7 @@
 #endif
 
 /* Number of bits in a file offset, on hosts where this is settable. */
-/* #undef _FILE_OFFSET_BITS */
+#define _FILE_OFFSET_BITS 64
 
 /* enable compile-time and run-time bounds-checking, and some warnings */
 #define _FORTIFY_SOURCE 2
