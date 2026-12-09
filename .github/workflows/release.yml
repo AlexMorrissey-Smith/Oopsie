@@ -1,5 +1,12 @@
-# Builds Oopsie for each system when a version tag (v1.2.3) is pushed, and attaches the builds
-# to a draft GitHub release. Nothing is published: a person reviews the draft and publishes it.
+# Builds Oopsie for Linux and Windows when a version tag (v1.2.3) is pushed, and attaches the
+# builds to a draft GitHub release. Nothing is published: a person reviews the draft and
+# publishes it.
+#
+# The Mac build is not made here: it must be signed with the maintainer's Developer ID and
+# notarised, which needs credentials that stay on their Mac. Build it there with
+# `OOPSIE_SIGN_ID=... cargo xtask bundle`, notarise and staple it, zip it as
+# Oopsie-macOS-arm64.zip with `ditto -c -k --keepParent`, and add it to the draft with
+# `gh release upload`.
 name: Release
 
 on:
@@ -10,19 +17,6 @@ permissions:
   contents: write
 
 jobs:
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-      - run: cargo xtask bundle
-      - run: ditto -c -k --keepParent target/Oopsie.app Oopsie-macOS-arm64.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos
-          path: Oopsie-macOS-arm64.zip
-
   linux:
     runs-on: ubuntu-latest
     steps:
@@ -58,7 +52,7 @@ jobs:
           path: Oopsie-windows-x86_64.zip
 
   draft:
-    needs: [macos, linux, windows]
+    needs: [linux, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -69,5 +63,5 @@ jobs:
         run: |
           tag="${GITHUB_REF_NAME}"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --title "Oopsie $tag" \
-            --notes "Draft. Check each build on a real card before publishing." \
-            Oopsie-macOS-arm64.zip Oopsie-linux-x86_64.tar.gz Oopsie-windows-x86_64.zip
+            --notes "Draft. Add the signed Mac build, and check each build on a real card before publishing." \
+            Oopsie-linux-x86_64.tar.gz Oopsie-windows-x86_64.zip
