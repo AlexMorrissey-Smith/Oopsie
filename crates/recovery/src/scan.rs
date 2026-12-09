@@ -10,7 +10,7 @@ use crate::device::DeviceSource;
 use crate::model::{Found, Kind, Origin, PhotoInfo, Run, ScanEvent, Stage, Verdict};
 use crate::source::{BlockSource, ImageSource};
 use crossbeam_channel::{Receiver, Sender};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -326,6 +326,8 @@ fn run(
                     p.pause();
                 }
                 let mut best = names_share;
+                let mut folders: BTreeSet<u64> = BTreeSet::new();
+                let mut carved_at: HashMap<u64, Found> = HashMap::new();
                 for msg in msg_rx {
                     match msg {
                         WorkerMsg::Progress {
@@ -371,8 +373,12 @@ fn run(
                             let _ = tx.send(ScanEvent::Found(Box::new(f.clone())));
                             check_staged(&mut f, &staged, &options.inspector, &thumbs);
                             let _ = std::fs::remove_file(&staged);
+                            if let Some(o) = f.first_offset() {
+                                carved_at.insert(o, f.clone());
+                            }
                             let _ = tx.send(ScanEvent::Updated(Box::new(f)));
                         }
+                        WorkerMsg::Folders(marks) => folders.extend(marks),
                         WorkerMsg::BadAreas(areas) => {
                             for (offset, len) in areas {
                                 let _ = tx.send(ScanEvent::ReadError { offset, len });
@@ -395,6 +401,41 @@ fn run(
                     && let Some(mut p) = slot.take()
                 {
                     let _ = p.wait();
+                }
+                // Folders anywhere on the drive, spotted during the deep search: give files
+                // their original names and folders back.
+                if !folders.is_empty() && !flags.stop.load(Ordering::SeqCst) {
+                    let mut on_named = |named: Found| {
+                        let Some(o) = named.first_offset() else {
+                            return;
+                        };
+                        if let Some(mut f) = carved_at.remove(&o) {
+                            f.name = named.name;
+                            f.name_is_original = named.name_is_original;
+                            f.folder = named.folder;
+                            f.origin = named.origin;
+                            f.deleted = named.deleted;
+                            f.modified = named.modified.or(f.modified);
+                            let _ = tx.send(ScanEvent::Updated(Box::new(f)));
+                            return;
+                        }
+                        let mut f = named;
+                        if let Ok(mut c) = claimed.lock() {
+                            if c.contains(o) {
+                                return;
+                            }
+                            c.claim(&f.runs);
+                        }
+                        f.id = next_id.fetch_add(1, Ordering::SeqCst);
+                        let _ = tx.send(ScanEvent::Found(Box::new(f.clone())));
+                        let _ = check_tx.send(f);
+                    };
+                    let _ = crate::fs::scan_names_at(
+                        source.as_ref(),
+                        &folders,
+                        &cancelled,
+                        &mut on_named,
+                    );
                 }
             }
             Err(e) => {

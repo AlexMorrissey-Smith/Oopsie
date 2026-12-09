@@ -82,6 +82,10 @@ pub enum WorkerMsg {
     },
     /// Areas that couldn't be read since the last report.
     BadAreas(Vec<(u64, u64)>),
+    /// Sector offsets read since the last report that may start a folder
+    /// ([`crate::fs::looks_like_folder`]). Used afterwards to bring back original names from
+    /// anywhere on the drive without a separate pass over it.
+    Folders(Vec<u64>),
     /// The carve ended.
     Done {
         /// True if every pass ran to the end.
@@ -143,17 +147,61 @@ struct Controls {
     stop: AtomicBool,
 }
 
-struct Adapter<'a>(&'a dyn BlockSource);
+/// The most folder marks one worker keeps; past this the rest are dropped (a drive that full of
+/// folder-like sectors is not a camera card).
+const MAX_FOLDER_MARKS: usize = 2_000_000;
+
+struct Adapter<'a> {
+    source: &'a dyn BlockSource,
+    /// Folder marks not yet sent, and how many were found in all.
+    folders: std::sync::Mutex<(Vec<u64>, usize)>,
+}
 
 impl CarveSource for Adapter<'_> {
     fn size(&self) -> u64 {
-        self.0.len()
+        self.source.len()
     }
     fn sector_size(&self) -> u32 {
-        self.0.block_size()
+        self.source.block_size()
     }
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.read_at(offset, buf)
+        let n = self.source.read_at(offset, buf)?;
+        self.mark_folders(offset, buf.get(..n).unwrap_or_default());
+        Ok(n)
+    }
+}
+
+impl Adapter<'_> {
+    /// Notes each 512-byte sector in `data` (read at `offset`) that may start a folder.
+    fn mark_folders(&self, offset: u64, data: &[u8]) {
+        const SECTOR: u64 = 512;
+        let first = offset.next_multiple_of(SECTOR);
+        let Ok(mut skip) = usize::try_from(first - offset) else {
+            return;
+        };
+        let mut found = Vec::new();
+        while let Some(sector) = data.get(skip..skip.saturating_add(SECTOR as usize)) {
+            if crate::fs::looks_like_folder(sector) {
+                found.push(offset + skip as u64);
+            }
+            skip += SECTOR as usize;
+        }
+        if found.is_empty() {
+            return;
+        }
+        if let Ok(mut f) = self.folders.lock() {
+            let room = MAX_FOLDER_MARKS.saturating_sub(f.1);
+            found.truncate(room);
+            f.1 += found.len();
+            f.0.extend(found);
+        }
+    }
+
+    fn take_folders(&self) -> Vec<u64> {
+        self.folders
+            .lock()
+            .map(|mut f| std::mem::take(&mut f.0))
+            .unwrap_or_default()
     }
 }
 
@@ -163,9 +211,17 @@ struct Reporter<'a> {
     last: Instant,
     device: Option<&'a DeviceSource>,
     bad_sent: usize,
+    adapter: &'a Adapter<'a>,
 }
 
 impl Reporter<'_> {
+    fn flush_folders(&mut self) {
+        let marks = self.adapter.take_folders();
+        if !marks.is_empty() {
+            let _ = send(self.out, &WorkerMsg::Folders(marks));
+        }
+    }
+
     fn flush_bad(&mut self) {
         let Some(dev) = self.device else { return };
         let areas = dev.bad_areas();
@@ -204,6 +260,7 @@ impl CarveSink for Reporter<'_> {
         if self.last.elapsed() >= Duration::from_millis(150) {
             self.last = Instant::now();
             self.flush_bad();
+            self.flush_folders();
             if send(
                 self.out,
                 &WorkerMsg::Progress {
@@ -263,15 +320,21 @@ fn run_worker(config: &WorkerConfig, control: &Controls, out: &mut dyn Write) ->
     if let Some(parent) = config.stage.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    let adapter = Adapter {
+        source,
+        folders: std::sync::Mutex::new((Vec::new(), 0)),
+    };
     let mut reporter = Reporter {
         out,
         control,
         last: Instant::now(),
         device: dev_ref,
         bad_sent: 0,
+        adapter: &adapter,
     };
-    let result = oopsie_engine_sys::carve(&Adapter(source), &mut reporter, &config.stage, &options);
+    let result = oopsie_engine_sys::carve(&adapter, &mut reporter, &config.stage, &options);
     reporter.flush_bad();
+    reporter.flush_folders();
     match result {
         Ok(end) => send(
             reporter.out,

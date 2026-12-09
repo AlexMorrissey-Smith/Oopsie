@@ -17,3 +17,4 @@ Append-only. One entry per session: date, what changed, what's next.
 - macOS password prompt now names Oopsie: the app asks Authorization Services for the read-only right with its own prompt, then hands it to authopen with -extauth. Permission screen preview redrawn to match.
 - Added a "Some photos are missing" answer to What happened; minimum window height 700.
 - Folder search after a format now covers only the first 2 GB of the data area (millions of tiny reads made large cards sit at 0%); the scan screen names the first stage; card size unit sits on the number's baseline.
+- The deep search now marks sectors that look like folders as it reads, and a naming pass afterwards uses those marks, so camera folders anywhere on a large card get their names back without probing every free cluster. The first pass shows a moving bar instead of sitting at 0%. Results start with nothing chosen: click photos, choose a day, or choose all that open fine.

@@ -485,7 +485,11 @@ fn scanning(app: &mut App, ui: &mut Ui, t: &Theme) {
                 };
                 w::text(ui, Text::Headline, &heading, t.text, width);
                 gap(ui, 22.0);
-                w::progress(ui, app.fraction as f32, width.min(460.0));
+                if app.stage == Some(oopsie_recovery::model::Stage::Names) && !app.paused() {
+                    w::progress_busy(ui, width.min(460.0));
+                } else {
+                    w::progress(ui, app.fraction as f32, width.min(460.0));
+                }
                 gap(ui, 10.0);
                 let pct = (app.fraction * 100.0).floor() as u32;
                 let mut line = if app.stage == Some(oopsie_recovery::model::Stage::Names) {
@@ -583,34 +587,36 @@ fn results(app: &mut App, ui: &mut Ui, t: &Theme) {
             w::bottom_bar(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        let what = if app.choosing {
+                        let what = if pick_n == 0 {
+                            "Click the photos you want back".to_string()
+                        } else {
                             format!(
                                 "{} chosen, {}",
                                 thousands(pick_n as u64),
                                 human_size(pick_bytes)
                             )
-                        } else if other == 0 {
-                            format!(
-                                "All {} photos and videos that open fine, {}",
-                                thousands(pick_n as u64),
-                                human_size(pick_bytes)
-                            )
-                        } else {
-                            format!(
-                                "All {} files that open fine, {}",
-                                thousands(pick_n as u64),
-                                human_size(pick_bytes)
-                            )
                         };
                         w::text(ui, Text::Body, &what, t.text_body, 600.0);
-                        let toggle = if app.choosing {
-                            "Save everything that opens fine instead"
-                        } else {
-                            "Choose photos myself"
-                        };
-                        if w::link(ui, Text::Small, toggle).clicked() {
-                            app.choosing = !app.choosing;
-                        }
+                        let rest = app.good_not_picked();
+                        ui.horizontal(|ui| {
+                            if rest > 0 {
+                                let label = if other == 0 {
+                                    format!("Choose all {} that open fine", thousands(rest as u64))
+                                } else {
+                                    format!(
+                                        "Choose all {} files that open fine",
+                                        thousands(rest as u64)
+                                    )
+                                };
+                                if w::link(ui, Text::Small, &label).clicked() {
+                                    app.pick_all_good();
+                                }
+                                ui.add_space(16.0);
+                            }
+                            if pick_n > 0 && w::link(ui, Text::Small, "Clear").clicked() {
+                                app.picked.clear();
+                            }
+                        });
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let enabled = pick_n > 0;
@@ -665,6 +671,18 @@ fn results(app: &mut App, ui: &mut Ui, t: &Theme) {
                         w::text(ui, Text::Heading, &label, t.text_body, f32::INFINITY);
                         ui.add_space(12.0);
                         w::text(ui, Text::Small, thousands(ids.len() as u64), t.text_faint, f32::INFINITY);
+                        ui.add_space(16.0);
+                        let all = ids.iter().all(|id| app.picked.contains(id));
+                        let link = if all { "Unchoose these" } else { "Choose these" };
+                        if ui.push_id(&label, |ui| w::link(ui, Text::Small, link)).inner.clicked() {
+                            if all {
+                                for id in &ids {
+                                    app.picked.remove(id);
+                                }
+                            } else {
+                                app.picked.extend(ids.iter().copied());
+                            }
+                        }
                     });
                     gap(ui, 10.0);
                     grid(app, ui, t, &ids);
@@ -740,7 +758,7 @@ fn grid(app: &mut App, ui: &mut Ui, t: &Theme, ids: &[u64]) {
             let thumb = Rect::from_min_size(pos2(x, row.top()), vec2(cell_w, thumb_h));
             let resp = ui.interact(thumb, ui.scope_id().with(("thumb", id)), Sense::click());
             draw_thumb(ui, t, app, f, thumb);
-            if app.choosing {
+            {
                 let on = app.picked.contains(id);
                 if on {
                     ui.painter().rect_stroke(
@@ -748,6 +766,21 @@ fn grid(app: &mut App, ui: &mut Ui, t: &Theme, ids: &[u64]) {
                         egui::CornerRadius::same(6),
                         egui::Stroke::new(2.0, t.accent),
                         egui::StrokeKind::Outside,
+                    );
+                }
+                // A round tick in the corner: filled when chosen, an empty ring on hover.
+                let c = pos2(thumb.right() - 13.0, thumb.top() + 13.0);
+                if on {
+                    let p = ui.painter();
+                    p.circle_filled(c, 9.0, t.accent);
+                    let ink = egui::Stroke::new(2.0, t.accent_ink);
+                    p.line_segment([c + vec2(-4.0, 0.0), c + vec2(-1.0, 3.0)], ink);
+                    p.line_segment([c + vec2(-1.0, 3.0), c + vec2(4.5, -3.0)], ink);
+                } else if resp.hovered() {
+                    ui.painter().circle_stroke(
+                        c,
+                        9.0,
+                        egui::Stroke::new(1.5, egui::Color32::from_white_alpha(220)),
                     );
                 }
                 if resp.clicked() {
@@ -850,7 +883,6 @@ fn save(app: &mut App, ui: &mut Ui, t: &Theme) {
     let n = files.len();
     let bytes: u64 = files.iter().map(|f| f.size).sum();
     drop(files);
-    let damaged = app.damaged();
     let card_noun = app.chosen.as_ref().map_or("card", |d| words::noun(d.kind));
     let saving = app.saving.clone();
     page(ui, t, 40.0, |ui| {
@@ -974,15 +1006,6 @@ fn save(app: &mut App, ui: &mut Ui, t: &Theme) {
         )
         .changed();
         gap(ui, 16.0);
-        if damaged > 0 && !app.choosing {
-            let label = format!(
-                "Also save the {} that might not open",
-                thousands(damaged as u64)
-            );
-            if w::check(ui, &mut app.include_damaged, &label, None, width).changed() {
-                app.check_dest();
-            }
-        }
         if let Some(problem) = &app.dest_problem {
             gap(ui, 22.0);
             w::text(ui, Text::Body, problem, t.warning_text, width);

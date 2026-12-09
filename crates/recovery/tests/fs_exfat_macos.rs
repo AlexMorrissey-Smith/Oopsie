@@ -7,7 +7,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 #![cfg(target_os = "macos")]
 
-use oopsie_recovery::fs::scan_names;
+use oopsie_recovery::fs::{looks_like_folder, scan_names, scan_names_at};
 use oopsie_recovery::model::{Found, Origin};
 use oopsie_recovery::source::{BlockSource, ImageSource};
 use std::path::{Path, PathBuf};
@@ -126,6 +126,9 @@ fn exfat_made_by_macos_gives_back_deleted_files() {
             eprintln!("skipped: could not mount the image");
             return;
         };
+        // Fill the first clusters, which a macOS exFAT format wipes, so the folders below
+        // sit where a later quick format leaves them alone.
+        std::fs::write(mount.join("filler.bin"), content(9, 4 * 1024 * 1024)).unwrap();
         for (folder, name, data) in keep.iter().chain(gone.iter()) {
             let d = mount.join(folder);
             std::fs::create_dir_all(&d).unwrap();
@@ -155,4 +158,38 @@ fn exfat_made_by_macos_gives_back_deleted_files() {
         assert!(f.deleted, "{name}");
         assert_eq!(&read(&src, f), data, "{name}");
     }
+    drop(src);
+
+    // Quick-format, then check that folder marks from a full read (as the deep search makes
+    // them) find the same orphaned files as the full folder search.
+    {
+        let Some(disk) = attach(&image, None) else {
+            eprintln!("skipped: could not attach the image again");
+            return;
+        };
+        let status = Command::new("/sbin/newfs_exfat")
+            .args(["-v", "TEST", &disk.0])
+            .output()
+            .unwrap();
+        assert!(status.status.success(), "second newfs_exfat failed");
+    }
+    let bytes = std::fs::read(&image).unwrap();
+    let src = ImageSource::open(&image).unwrap();
+    let mut full = Vec::new();
+    scan_names(&src, &|| false, &mut |f| full.push(f)).unwrap();
+    assert!(full.iter().any(|f| f.origin == Origin::Orphan));
+    let marks: std::collections::BTreeSet<u64> = bytes
+        .chunks(512)
+        .enumerate()
+        .filter(|(_, s)| looks_like_folder(s))
+        .map(|(i, _)| i as u64 * 512)
+        .collect();
+    let mut hinted = Vec::new();
+    scan_names_at(&src, &marks, &|| false, &mut |f| hinted.push(f)).unwrap();
+    let key = |f: &Found| (f.folder.clone(), f.name.clone(), f.first_offset());
+    let mut a: Vec<_> = full.iter().map(key).collect();
+    let mut b: Vec<_> = hinted.iter().map(key).collect();
+    a.sort();
+    b.sort();
+    assert_eq!(a, b);
 }

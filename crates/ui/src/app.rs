@@ -133,18 +133,14 @@ pub struct App {
     started: Option<Instant>,
     /// Thumbnails.
     pub thumbs: Thumbs,
-    /// Ids picked by hand, when choosing.
+    /// The files to save. Nothing is chosen at first: the person picks photos, a day or all.
     pub picked: std::collections::BTreeSet<u64>,
-    /// Choosing photos by hand.
-    pub choosing: bool,
     /// Results grouping: 0 by day, 1 as on the card.
     pub grouping: usize,
     /// Where to save.
     pub dest: PathBuf,
     /// Folders by day.
     pub by_day: bool,
-    /// Also save the ones that might not open.
-    pub include_damaged: bool,
     /// Why the destination can't be used, if it can't.
     pub dest_problem: Option<String>,
     save_rx: Option<Receiver<SaveMsg>>,
@@ -223,11 +219,9 @@ impl App {
             started: None,
             thumbs: Thumbs::new(),
             picked: Default::default(),
-            choosing: false,
             grouping: 0,
             dest: default_dest(),
             by_day: true,
-            include_damaged: false,
             dest_problem: None,
             save_rx: None,
             save_stop: Arc::new(AtomicBool::new(false)),
@@ -533,14 +527,27 @@ impl App {
     pub fn to_save(&self) -> Vec<&Found> {
         self.found
             .values()
-            .filter(|f| {
-                if self.choosing {
-                    self.picked.contains(&f.id)
-                } else {
-                    self.include_damaged || f.verdict.is_good()
-                }
-            })
+            .filter(|f| self.picked.contains(&f.id))
             .collect()
+    }
+
+    /// Files that open fine and aren't chosen yet.
+    pub fn good_not_picked(&self) -> usize {
+        self.found
+            .values()
+            .filter(|f| f.verdict.is_good() && !self.picked.contains(&f.id))
+            .count()
+    }
+
+    /// Chooses every file that opens fine.
+    pub fn pick_all_good(&mut self) {
+        let good: Vec<u64> = self
+            .found
+            .values()
+            .filter(|f| f.verdict.is_good())
+            .map(|f| f.id)
+            .collect();
+        self.picked.extend(good);
     }
 
     /// Files that might not open.
@@ -633,7 +640,6 @@ impl App {
         self.failing_shown = false;
         self.started = None;
         self.picked.clear();
-        self.choosing = false;
         self.receipt = None;
         self.thumbs.clear();
     }

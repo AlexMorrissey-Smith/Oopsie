@@ -265,3 +265,32 @@ fn main_path_by_clicking() {
     h.step();
     assert_eq!(h.state().screen, Screen::More);
 }
+
+#[test]
+fn results_start_with_nothing_chosen() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app_with_scan(dir.path(), 1.0, true, false);
+    app.screen = Screen::Results;
+    let mut h = harness(app);
+    assert!(h.state().picked.is_empty());
+    shot(&mut h, "06b-results-nothing-chosen");
+
+    // Two of the 40 might not open (ids 17 and 34), so "all" means 38.
+    h.get_by_label("Choose all 38 that open fine").click();
+    h.step();
+    h.step();
+    assert_eq!(h.state().picked.len(), 38);
+    assert!(!h.state().picked.contains(&17));
+    shot(&mut h, "06c-results-all-chosen");
+
+    h.get_by_label("Clear").click();
+    h.step();
+    h.step();
+    assert!(h.state().picked.is_empty());
+
+    // The newest day comes first: 24 files on 14 March, one of them (17) damaged.
+    h.get_all_by_label("Choose these").next().unwrap().click();
+    h.step();
+    h.step();
+    assert_eq!(h.state().picked.len(), 23);
+}

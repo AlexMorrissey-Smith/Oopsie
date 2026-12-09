@@ -41,7 +41,7 @@ The memory card is drawn as a real object: a notched body, a paper label with th
 2. What happened: four spoken answers as big rows, plus "I'm not sure. Just look."
 3. Permission: explains the macOS password prompt before it appears, with a drawing of it.
 4. Looking: the card map, a progress bar, big counts, "See what's found so far", Pause, Stop.
-5. Your photos: a contact sheet grouped by the day taken, with camera file names. One button: "Get my photos back".
+5. Your photos: a contact sheet grouped by the day taken, with camera file names. Nothing is chosen at first: the person clicks photos, chooses a whole day, or chooses all that open fine. One button: "Get my photos back".
 6. Where to save: a destination already filled in (`Pictures/Recovered by Oopsie/<date>`), free space, two options.
 7. Done: count saved, Show in Finder, what couldn't be saved and why, and when it's safe to use the card again.
 8. Struggling drive: the map with red squares, "Make a safe copy first", and when to go to a lab.

@@ -25,11 +25,12 @@ const MAX_ENTRIES: usize = 4_000_000;
 /// How many bytes of each cluster are read to decide whether it starts a directory: enough
 /// for the longest exFAT entry set, and for FAT's `.` and `..` with long names before them.
 const PROBE: usize = 19 * 32;
-/// How far into the data area the folder search looks. Probing every free cluster of a large
-/// card takes millions of small reads (tens of minutes on a card reader). Cameras make their
-/// folders (`DCIM`, `100CANON`) right after formatting, so they sit near the start; files
-/// beyond this are still found by the deep search.
-const SEARCH_SPAN: u64 = 2 * 1024 * 1024 * 1024;
+/// How far into the data area the first, quick folder search looks. Probing every free
+/// cluster of a large card takes millions of small reads (tens of minutes on a card reader).
+/// Cameras make their folders (`DCIM`, `100CANON`) right after formatting, so most sit near
+/// the start. The rest of the card is covered after the deep search, which spots folders as
+/// it reads (see `scan_names_at`).
+const QUICK_SPAN: u64 = 2 * 1024 * 1024 * 1024;
 
 struct OrphanDir {
     cluster: u32,
@@ -139,11 +140,55 @@ fn find_dirs(
     let mut entries = 0usize;
     let probe_len = PROBE.min(usize::try_from(heap.cluster_size).unwrap_or(PROBE));
     let mut buf = vec![0u8; probe_len];
+    if let Some(folders) = scan.folders() {
+        // Only the places the deep search marked, anywhere in the volume.
+        let mut steps = 0u32;
+        // A folder longer than a cluster: its later clusters look like folders too.
+        let mut inside_until = 0u64;
+        for &offset in folders.range(heap.start..heap.end) {
+            if offset < inside_until {
+                continue;
+            }
+            steps = steps.wrapping_add(1);
+            if steps.is_multiple_of(1024) && scan.stop() {
+                break;
+            }
+            if dirs.len() >= MAX_DIRS || entries >= MAX_ENTRIES {
+                break;
+            }
+            let rel = offset - heap.start;
+            if !rel.is_multiple_of(heap.cluster_size) {
+                continue;
+            }
+            let Some(cluster) = u32::try_from(rel / heap.cluster_size)
+                .ok()
+                .and_then(|c| c.checked_add(2))
+            else {
+                continue;
+            };
+            if !heap.valid(cluster)
+                || walked.contains(&cluster)
+                || covered.contains(&cluster)
+                || !is_free(cluster)
+            {
+                continue;
+            }
+            buf.fill(0);
+            let read = matches!(source.read_at(offset, &mut buf), Ok(n) if n == buf.len());
+            if read && let Some((dir, clusters)) = probe(cluster, &buf) {
+                entries = entries.saturating_add(dir.entries.len());
+                dirs.push(dir);
+                inside_until = offset
+                    .saturating_add(u64::from(clusters.max(1)).saturating_mul(heap.cluster_size));
+            }
+        }
+        return dirs;
+    }
     let mut cluster = 2u32;
     let mut steps = 0u32;
     let limit = heap
         .offset(cluster)
-        .map_or(0, |start| start.saturating_add(SEARCH_SPAN));
+        .map_or(0, |start| start.saturating_add(QUICK_SPAN));
     while heap.valid(cluster) {
         steps = steps.wrapping_add(1);
         if steps.is_multiple_of(1024) && scan.stop() {

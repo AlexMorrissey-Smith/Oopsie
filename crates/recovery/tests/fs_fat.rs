@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use fatfs::{FatType, FileSystem, FormatVolumeOptions, FsOptions};
-use oopsie_recovery::fs::{FsReport, scan_names};
+use oopsie_recovery::fs::{FsReport, looks_like_folder, scan_names, scan_names_at};
 use oopsie_recovery::model::{Found, Origin, Verdict};
 use oopsie_recovery::source::MemSource;
 use std::io::{Cursor, Seek, SeekFrom, Write};
@@ -240,6 +240,44 @@ fn quick_format_leaves_camera_folders_for_the_orphan_search() {
         let ids: std::collections::HashSet<u64> = found.iter().map(|f| f.id).collect();
         assert_eq!(ids.len(), found.len());
     }
+}
+
+/// The deep search marks sectors that look like folders as it reads; naming from those marks
+/// must find every orphaned file the full folder search finds, wherever it sits.
+#[test]
+fn folder_marks_from_a_full_read_find_the_same_orphans() {
+    for layout in layouts() {
+        let mut img = build(&layout);
+        format(&mut img, &layout);
+        let (_, full) = scan(&img);
+        let marks: std::collections::BTreeSet<u64> = img
+            .chunks(512)
+            .enumerate()
+            .filter(|(_, s)| looks_like_folder(s))
+            .map(|(i, _)| i as u64 * 512)
+            .collect();
+        assert!(!marks.is_empty(), "{}", layout.format);
+        let src = MemSource(img.clone());
+        let mut hinted = Vec::new();
+        scan_names_at(&src, &marks, &|| false, &mut |f| hinted.push(f)).unwrap();
+        let key = |f: &Found| (f.folder.clone(), f.name.clone(), f.first_offset());
+        let mut a: Vec<_> = full.iter().map(key).collect();
+        let mut b: Vec<_> = hinted.iter().map(key).collect();
+        a.sort();
+        b.sort();
+        assert_eq!(a, b, "{}", layout.format);
+        // Marks alone, with no folder among them, find nothing orphaned.
+        let mut none = Vec::new();
+        scan_names_at(&src, &Default::default(), &|| false, &mut |f| none.push(f)).unwrap();
+        assert!(none.iter().all(|f| f.origin != Origin::Orphan));
+    }
+}
+
+#[test]
+fn looks_like_folder_ignores_ordinary_data() {
+    assert!(!looks_like_folder(&[0u8; 512]));
+    assert!(!looks_like_folder(&content(1, 512)));
+    assert!(!looks_like_folder(&[0xFFu8; 512]));
 }
 
 #[test]

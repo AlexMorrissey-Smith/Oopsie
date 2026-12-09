@@ -247,6 +247,25 @@ pub fn progress(ui: &mut Ui, fraction: f32, width: f32) {
     }
 }
 
+/// A progress bar for work whose length isn't known yet: a short segment glides along the
+/// track, so it's clear something is happening.
+pub fn progress_busy(ui: &mut Ui, width: f32) {
+    let t = theme::current(ui.ctx());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 6.0), Sense::hover());
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(3), t.control);
+    let seg = rect.width() * 0.22;
+    let time = ui.input(|i| i.time) as f32;
+    // Ease back and forth over 1.6 seconds.
+    let phase = (time / 1.6).fract();
+    let k = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
+    let x = rect.left() + (rect.width() - seg) * k;
+    let fill = Rect::from_min_size(egui::pos2(x, rect.top()), vec2(seg, 6.0));
+    ui.painter()
+        .rect_filled(fill, CornerRadius::same(3), t.accent);
+    ui.ctx().request_repaint();
+}
+
 /// A check box with a title and an optional line under it.
 pub fn check(ui: &mut Ui, on: &mut bool, title: &str, sub: Option<&str>, width: f32) -> Response {
     let t = theme::current(ui.ctx());

@@ -28,7 +28,7 @@ mod table;
 
 use crate::model::{Found, Kind, Origin, Run, Verdict};
 use crate::source::BlockSource;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// What the named-file pass found out about the source.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -69,8 +69,55 @@ pub fn scan_names(
     cancelled: &dyn Fn() -> bool,
     on_found: &mut dyn FnMut(Found),
 ) -> std::io::Result<FsReport> {
+    scan_volumes(source, None, cancelled, on_found)
+}
+
+/// Like [`scan_names`], but the search for orphaned folders visits only `folders`: byte
+/// offsets where a folder may start, as [`looks_like_folder`] spotted while something else
+/// (the deep search) read the whole source. This covers the whole drive without probing every
+/// free cluster. Files [`scan_names`] already reported are reported again; callers drop them.
+pub fn scan_names_at(
+    source: &dyn BlockSource,
+    folders: &BTreeSet<u64>,
+    cancelled: &dyn Fn() -> bool,
+    on_found: &mut dyn FnMut(Found),
+) -> std::io::Result<FsReport> {
+    scan_volumes(source, Some(folders), cancelled, on_found)
+}
+
+/// True when `sector` (512 bytes or more, read at a sector boundary) may start a FAT or exFAT
+/// folder. Cheap enough to run on every sector the deep search reads; false matches are
+/// weeded out later by reading the folder properly.
+pub fn looks_like_folder(sector: &[u8]) -> bool {
+    let b = |i: usize| byte(sector, i);
+    if sector.len() < 96 {
+        return false;
+    }
+    // FAT: `.` then `..`, both folders.
+    let dot = sector.get(..11) == Some(b".          ".as_slice())
+        && b(11) & 0x10 != 0
+        && sector.get(32..43) == Some(b"..         ".as_slice());
+    // FAT: a long name for `.` before it (some writers add one): the last long-name entry,
+    // its attribute, type and cluster fields fixed.
+    let long =
+        (0x41..=0x54).contains(&b(0)) && b(11) == 0x0F && b(12) == 0 && b(26) == 0 && b(27) == 0;
+    // exFAT: a file entry set (in use or deleted): file, stream extension, then a name.
+    let exfat = b(0) & 0x7F == 0x05
+        && (2..=18).contains(&b(1))
+        && b(32) & 0x7F == 0x40
+        && b(64) & 0x7F == 0x41;
+    dot || long || exfat
+}
+
+fn scan_volumes(
+    source: &dyn BlockSource,
+    folders: Option<&BTreeSet<u64>>,
+    cancelled: &dyn Fn() -> bool,
+    on_found: &mut dyn FnMut(Found),
+) -> std::io::Result<FsReport> {
     let volumes = table::find_volumes(source)?;
     let mut scan = Scan::new(source, cancelled, on_found);
+    scan.folders = folders;
     let mut report = FsReport::default();
     for volume in volumes {
         if scan.stop() {
@@ -116,6 +163,8 @@ pub(crate) struct Scan<'a> {
     deferred: Vec<FileRec>,
     stopped: bool,
     emitted: u64,
+    /// Where orphaned folders may start, when known (see [`scan_names_at`]).
+    folders: Option<&'a BTreeSet<u64>>,
 }
 
 impl<'a> Scan<'a> {
@@ -133,11 +182,17 @@ impl<'a> Scan<'a> {
             deferred: Vec::new(),
             stopped: false,
             emitted: 0,
+            folders: None,
         }
     }
 
     pub(crate) fn source(&self) -> &'a dyn BlockSource {
         self.source
+    }
+
+    /// Where orphaned folders may start, when known.
+    pub(crate) fn folders(&self) -> Option<&'a BTreeSet<u64>> {
+        self.folders
     }
 
     /// True once the caller has asked to stop. Latches, so the callback runs until it says yes.
