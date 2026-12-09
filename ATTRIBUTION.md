@@ -1,0 +1,8 @@
+# Attribution
+
+Oopsie is GPL-3.0-or-later. It includes or links the following.
+
+| Component | Licence | Use |
+|---|---|---|
+| [TestDisk / PhotoRec](https://github.com/cgsecurity/testdisk) by Christophe Grenier | GPL-2.0-or-later | Carving engine, vendored in `vendor/testdisk`, compiled into `oopsie-engine-sys` |
+| [egui / eframe](https://github.com/emilk/egui) | MIT OR Apache-2.0 | User interface |

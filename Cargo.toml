@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/AlexMorrissey-Smith/Oopsie"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unimplemented = "deny"
+todo = "deny"
+unreachable = "deny"
+
+[workspace.dependencies]
+oopsie-engine-sys = { path = "crates/engine-sys" }
+oopsie-platform = { path = "crates/platform" }
+oopsie-recovery = { path = "crates/recovery" }
+oopsie-ui-kit = { path = "crates/ui-kit" }
+oopsie-ui = { path = "crates/ui" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+crossbeam-channel = "0.5"
+clap = { version = "4", features = ["derive"] }
+sha2 = "0.11"
+tempfile = "3"
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
+egui = "0.38"
+egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+strip = true

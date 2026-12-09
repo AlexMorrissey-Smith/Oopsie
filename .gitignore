@@ -1,0 +1,6 @@
+/target
+/sandbox
+*.dmg
+*.img
+*.dd
+.DS_Store

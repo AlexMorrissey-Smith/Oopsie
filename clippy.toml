@@ -1,0 +1,4 @@
+# The deny-panic set (AGENTS.md §2.1) applies to production code only.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
