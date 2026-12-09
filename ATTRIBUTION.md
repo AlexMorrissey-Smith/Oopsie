@@ -13,3 +13,4 @@ Oopsie is GPL-3.0-or-later. It includes or links the following.
 | [jpeg-decoder](https://github.com/image-rs/jpeg-decoder) | MIT OR Apache-2.0 | Reduced-size decoding of the JPEG previews inside RAW files |
 | [kamadak-exif](https://github.com/kamadak/exif-rs) | BSD-2-Clause | Reading camera, lens and capture time from EXIF |
 | [memchr](https://github.com/BurntSushi/memchr) | Unlicense OR MIT | Fast byte searches when looking for previews and file endings |
+| [winresource](https://crates.io/crates/winresource) | MIT | Build-time, Windows only: embeds the app icon in the executable |
