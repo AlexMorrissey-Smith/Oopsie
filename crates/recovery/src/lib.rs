@@ -18,4 +18,5 @@ pub mod fs;
 pub mod model;
 pub mod naming;
 pub mod recover;
+pub mod scan;
 pub mod source;

@@ -13,6 +13,7 @@ thiserror.workspace = true
 oopsie-platform.workspace = true
 plist = "1.10"
 sha2.workspace = true
+crossbeam-channel.workspace = true
 oopsie-engine-sys.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "gif", "bmp", "webp"] }
 
