@@ -5,9 +5,7 @@ members = ["crates/*", "apps/*", "xtask"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/AlexMorrissey-Smith/Oopsie"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -34,7 +32,6 @@ clap = { version = "4", features = ["derive"] }
 sha2 = "0.11"
 tempfile = "3"
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
-egui = "0.38"
 egui_kittest = { version = "0.38", features = ["wgpu", "snapshot"] }
 
 [profile.dev.package."*"]

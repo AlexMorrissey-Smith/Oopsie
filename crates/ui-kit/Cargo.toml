@@ -1,0 +1,15 @@
+[package]
+name = "oopsie-ui-kit"
+description = "Oopsie's look: theme tokens, the system font, drawn objects and widgets. Mirrors Alter's ui-base so screens can move across."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+eframe.workspace = true
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

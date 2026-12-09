@@ -1,0 +1,26 @@
+[package]
+name = "oopsie-ui"
+description = "Oopsie's screens."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+oopsie-recovery.workspace = true
+oopsie-platform.workspace = true
+oopsie-ui-kit.workspace = true
+eframe.workspace = true
+crossbeam-channel.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+rfd = "0.18"
+
+[dev-dependencies]
+egui_kittest = { workspace = true, features = ["wgpu", "snapshot", "eframe"] }
+tempfile.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
