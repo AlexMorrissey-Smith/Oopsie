@@ -288,6 +288,11 @@ fn what_happened(app: &mut App, ui: &mut Ui, t: &Theme) {
                 },
             ),
             (
+                What::Missing,
+                "Some photos are missing",
+                format!("photos I took aren't on the {noun}"),
+            ),
+            (
                 What::WontOpen,
                 "It won't open",
                 "it says it needs formatting, or shows no photos".to_string(),

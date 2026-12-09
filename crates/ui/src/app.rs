@@ -56,6 +56,8 @@ pub enum Screen {
 pub enum What {
     /// Deleted by mistake.
     Deleted,
+    /// Photos that should be there are missing.
+    Missing,
     /// Formatted.
     Formatted,
     /// Won't open.
