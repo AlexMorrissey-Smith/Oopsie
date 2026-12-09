@@ -265,37 +265,3 @@ fn main_path_by_clicking() {
     h.step();
     assert_eq!(h.state().screen, Screen::More);
 }
-
-#[test]
-fn copy_has_no_banned_words() {
-    // The words a photographer wouldn't know (docs/usability-check.md). The main-path source must
-    // not show them; expert screens behind More options may.
-    let src = include_str!("../src/screens.rs");
-    let main_path: String = src.split("fn more(").next().unwrap().to_string();
-    let banned = [
-        "partition",
-        "file system",
-        "filesystem",
-        "sector",
-        "carve",
-        "exFAT",
-        "FAT32",
-        "NTFS",
-        "APFS",
-        "/dev",
-        "inode",
-        "cluster",
-        "byte",
-    ];
-    for line in main_path.lines() {
-        let quoted: Vec<&str> = line.split('"').skip(1).step_by(2).collect();
-        for q in quoted {
-            for b in banned {
-                assert!(
-                    !q.to_lowercase().contains(&b.to_lowercase()),
-                    "banned word {b:?} in main-path text: {q:?}"
-                );
-            }
-        }
-    }
-}

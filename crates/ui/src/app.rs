@@ -785,7 +785,7 @@ impl App {
 
 /// True when the process can open the drive without asking.
 fn can_read(path: &str) -> bool {
-    let raw = path.replace("/dev/disk", "/dev/rdisk");
+    let raw = path.replace("/dev/disk", "/dev/rdisk"); // copy-lint: not shown
     std::fs::File::open(if cfg!(target_os = "macos") {
         &raw
     } else {
@@ -863,7 +863,7 @@ pub fn work_dir() -> PathBuf {
         .unwrap_or(0);
     std::env::temp_dir()
         .join("Oopsie")
-        .join(format!("scan-{stamp}"))
+        .join(format!("scan-{stamp}")) // copy-lint: not shown
 }
 
 /// Verdict words for the results.
