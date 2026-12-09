@@ -111,6 +111,10 @@ pub struct App {
     work: Option<PathBuf>,
     /// A file being copied out for a quick look.
     pub looking: Option<Look>,
+    /// The thumbnail clicked last, which Space looks at when the mouse isn't over one.
+    pub last_clicked: Option<u64>,
+    /// The file Space or a click last asked to look at, for tests.
+    pub look_asked: Option<u64>,
     /// The quick look window open now.
     look_window: Option<std::process::Child>,
     /// Files found, by id.
@@ -212,6 +216,8 @@ impl App {
             job: None,
             work: None,
             looking: None,
+            last_clicked: None,
+            look_asked: None,
             look_window: None,
             found: BTreeMap::new(),
             fraction: 0.0,
@@ -403,6 +409,7 @@ impl App {
     /// scan's working folder, never onto the drive); big videos take a moment, shown on the
     /// thumbnail by [`App::look_progress`].
     pub fn look(&mut self, id: u64) {
+        self.look_asked = Some(id);
         if self.looking.as_ref().is_some_and(|l| l.id == id) {
             return;
         }
@@ -749,6 +756,7 @@ impl App {
         self.failing_shown = false;
         self.started = None;
         self.picked.clear();
+        self.last_clicked = None;
         self.receipt = None;
         self.thumbs.clear();
     }

@@ -296,16 +296,28 @@ fn results_start_with_nothing_chosen() {
 }
 
 #[test]
-fn look_does_not_choose_the_photo() {
+fn space_looks_closer_without_choosing() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app_with_scan(dir.path(), 1.0, true, false);
     app.screen = Screen::Results;
     let mut h = harness(app);
-    h.get_by_label("Look at IMG_0401.CR3").hover();
+
+    // Space over a photo looks at it.
+    h.get_by_label("IMG_0402.CR3").hover();
     h.step();
-    shot(&mut h, "06d-results-look-on-hover");
-    h.get_by_label("Look at IMG_0401.CR3").click();
+    h.key_press(eframe::egui::Key::Space);
     h.step();
-    h.step();
+    assert_eq!(h.state().look_asked, Some(2));
     assert!(h.state().picked.is_empty());
+
+    // After a click, Space looks at the clicked one, and the click's tick stays as it was.
+    h.get_by_label("IMG_0405.CR3").click();
+    h.step();
+    h.step();
+    assert!(h.state().picked.contains(&5));
+    h.key_press(eframe::egui::Key::Space);
+    h.step();
+    h.step();
+    assert_eq!(h.state().look_asked, Some(5));
+    assert_eq!(h.state().picked.len(), 1);
 }

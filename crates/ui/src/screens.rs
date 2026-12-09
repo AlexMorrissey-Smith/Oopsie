@@ -666,6 +666,7 @@ fn results(app: &mut App, ui: &mut Ui, t: &Theme) {
                     let s = if app.finished { "Nothing was found. If the card was used after the photos were lost, newer photos may have replaced them." } else { "Nothing yet. Photos appear here as soon as Oopsie finds them." };
                     w::text(ui, Text::Lead, s, t.text_dim, 600.0);
                 }
+                let mut hovered = None;
                 for (label, ids) in groups {
                     ui.horizontal(|ui| {
                         w::text(ui, Text::Heading, &label, t.text_body, f32::INFINITY);
@@ -685,8 +686,15 @@ fn results(app: &mut App, ui: &mut Ui, t: &Theme) {
                         }
                     });
                     gap(ui, 10.0);
-                    grid(app, ui, t, &ids);
+                    hovered = grid(app, ui, t, &ids).or(hovered);
                     gap(ui, 22.0);
+                }
+                // Space looks closer, as in Finder: at the photo under the mouse, or else the
+                // one clicked last.
+                if let Some(id) = hovered.or(app.last_clicked)
+                    && ui.input(|i| i.key_pressed(egui::Key::Space))
+                {
+                    app.look(id);
                 }
             });
         });
@@ -739,14 +747,15 @@ fn group(app: &App) -> Vec<(String, Vec<u64>)> {
     out
 }
 
-fn grid(app: &mut App, ui: &mut Ui, t: &Theme, ids: &[u64]) {
+/// Draws a group's thumbnails. Returns the one under the mouse, if any.
+fn grid(app: &mut App, ui: &mut Ui, t: &Theme, ids: &[u64]) -> Option<u64> {
     let width = ui.available_width();
     let gap_px = 10.0;
     let cols = ((width + gap_px) / 150.0).floor().max(2.0) as usize;
     let cell_w = (width - gap_px * (cols as f32 - 1.0)) / cols as f32;
     let thumb_h = cell_w * 2.0 / 3.0;
     let row_h = thumb_h + 5.0 + 16.0;
-    let mut look_now = None;
+    let mut hovered = None;
     for chunk in ids.chunks(cols) {
         let (row, _) = ui.allocate_exact_size(vec2(width, row_h), Sense::hover());
         if !ui.is_rect_visible(row) {
@@ -784,28 +793,10 @@ fn grid(app: &mut App, ui: &mut Ui, t: &Theme, ids: &[u64]) {
                         egui::Stroke::new(1.5, egui::Color32::from_white_alpha(220)),
                     );
                 }
-                // "Look" opens a bigger view. It shows on hover, and Space does the same.
-                let look_g = ui.painter().layout_job(Text::Small.job(
-                    "Look",
-                    egui::Color32::WHITE,
-                    f32::INFINITY,
-                ));
-                let look_rect = Rect::from_min_size(
-                    pos2(
-                        thumb.left() + 8.0,
-                        thumb.bottom() - 8.0 - look_g.size().y - 8.0,
-                    ),
-                    look_g.size() + vec2(20.0, 8.0),
-                );
-                let look_resp = ui
-                    .interact(look_rect, ui.scope_id().with(("look", id)), Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                look_resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::Role::Button,
-                        true,
-                        format!("Look at {}", display_name(f)),
-                    )
+                // Space opens a bigger view (Quick Look), as in Finder: of the photo under
+                // the mouse, or else the one clicked last.
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, display_name(f))
                 });
                 let id_now = *id;
                 if let Some(p) = app.look_progress(id_now) {
@@ -822,24 +813,12 @@ fn grid(app: &mut App, ui: &mut Ui, t: &Theme, ids: &[u64]) {
                     let mut fill = bar;
                     fill.set_width(bar.width() * p.max(0.03));
                     paint.rect_filled(fill, egui::CornerRadius::same(2), t.accent);
-                } else if resp.hovered() || look_resp.hovered() {
-                    let bg = if look_resp.hovered() { 220 } else { 160 };
-                    ui.painter().rect_filled(
-                        look_rect,
-                        egui::CornerRadius::same(10),
-                        egui::Color32::from_black_alpha(bg),
-                    );
-                    ui.painter().galley(
-                        look_rect.min + vec2(10.0, 4.0),
-                        look_g,
-                        egui::Color32::WHITE,
-                    );
                 }
-                let space = (resp.hovered() || look_resp.hovered())
-                    && ui.input(|i| i.key_pressed(egui::Key::Space));
-                if look_resp.clicked() || space {
-                    look_now = Some(id_now);
-                } else if resp.clicked() {
+                if resp.hovered() {
+                    hovered = Some(id_now);
+                }
+                if resp.clicked() {
+                    app.last_clicked = Some(id_now);
                     if on {
                         app.picked.remove(id);
                     } else {
@@ -861,9 +840,7 @@ fn grid(app: &mut App, ui: &mut Ui, t: &Theme, ids: &[u64]) {
         }
         gap(ui, gap_px);
     }
-    if let Some(id) = look_now {
-        app.look(id);
-    }
+    hovered
 }
 
 fn display_name(f: &Found) -> String {
