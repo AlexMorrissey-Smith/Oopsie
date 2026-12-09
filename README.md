@@ -29,7 +29,7 @@ Under the hood it uses the proven [TestDisk and PhotoRec](https://www.cgsecurity
 |---|---|---|---|
 | Memory cards and USB drives | Yes. Asks for your password once (`authopen`). | Yes. Asks through `pkexec`. | Yes, when run as administrator. |
 | Disk images (`.img`, `.dd`, `.dmg`, `.iso`) | Yes | Yes | Yes |
-| Tested on real drives | Yes | Builds and image tests in CI | Builds in CI |
+| Tested so far | Image tests; real cards not yet | Builds and image tests in CI | Builds in CI |
 
 Internal SSDs on modern computers clean up deleted files within minutes and are often encrypted, so Oopsie points you to the Trash, backups and photo libraries first.
 
