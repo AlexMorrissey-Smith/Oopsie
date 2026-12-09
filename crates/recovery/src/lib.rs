@@ -11,4 +11,6 @@
     clippy::unreachable
 )]
 
+pub mod fs;
+pub mod model;
 pub mod source;
