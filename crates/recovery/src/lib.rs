@@ -12,5 +12,7 @@
 )]
 
 pub mod fs;
+pub mod image;
 pub mod model;
+pub mod partition;
 pub mod source;
