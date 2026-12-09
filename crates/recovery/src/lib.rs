@@ -19,6 +19,7 @@ pub mod image;
 pub mod model;
 pub mod naming;
 pub mod partition;
+pub mod preview;
 pub mod recover;
 pub mod scan;
 pub mod source;
