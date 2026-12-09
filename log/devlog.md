@@ -7,3 +7,4 @@ Append-only. One entry per session: date, what changed, what's next.
 - Started the repo: workspace, conventions, CI. Plan in `plan/build-plan.md`.
 - Design: Claude Design canvas with 9 screens; tokens and anti-slop rules in docs/design.md; usability check in docs/usability-check.md.
 - Engine: vendored TestDisk 7.3-dev C (442 files), oopsie_carve shim drives PhotoRec passes over a Rust-read disk with writes refused; byte-exact carve test passes.
+- Named-file recovery: hand-written readers for MBR/GPT and whole-disk volumes, FAT12/16/32 (long names, deleted entries and folders), exFAT (entry sets, NoFatChain) and NTFS (every MFT record with fixups, resident data mapped to disk). Orphan-folder search brings back `DCIM/100CANON` after a quick format. Round-trip tests with fatfs, hand-built exFAT and NTFS images, and a real macOS exFAT image; fuzz-style tests for mangled input. Next: wire `scan_names` into the scan pipeline and the CLI.
