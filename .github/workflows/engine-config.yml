@@ -1,0 +1,35 @@
+name: Generate engine config.h
+
+# Run by hand when the vendored TestDisk changes: it runs TestDisk's configure on each platform
+# and uploads the config.h that crates/engine-sys/config/ needs.
+on:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y autoconf automake autopoint gettext libtool pkg-config
+      - run: git clone https://github.com/cgsecurity/testdisk.git && cd testdisk && git checkout 1656893508ab347212b9694e3fef40e6c26c3be4
+      - run: cd testdisk && autoreconf -if && ./configure --without-ncurses --disable-qt --without-ntfs --without-ntfs3g --without-ewf --without-ext2fs --without-jpeg --without-iconv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: config-linux
+          path: testdisk/config.h
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: git autoconf automake gettext-devel libtool make pkgconf mingw-w64-x86_64-gcc mingw-w64-x86_64-zlib
+      - run: git clone https://github.com/cgsecurity/testdisk.git && cd testdisk && git checkout 1656893508ab347212b9694e3fef40e6c26c3be4
+      - run: cd testdisk && autoreconf -if && ./configure --without-ncurses --disable-qt --without-ntfs --without-ntfs3g --without-ewf --without-ext2fs --without-jpeg --without-iconv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: config-windows
+          path: testdisk/config.h
