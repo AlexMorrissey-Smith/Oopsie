@@ -41,6 +41,10 @@
 #include "psearch.h"
 #include "phcfg.h"
 #include "dfxml.h"
+#ifdef __MINGW32__
+/* photorec_check_header.h calls Sleep() on Windows. */
+#include <windows.h>
+#endif
 #include "photorec_check_header.h"
 
 #include "oopsie_carve.h"
