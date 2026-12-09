@@ -25,6 +25,11 @@ const MAX_ENTRIES: usize = 4_000_000;
 /// How many bytes of each cluster are read to decide whether it starts a directory: enough
 /// for the longest exFAT entry set, and for FAT's `.` and `..` with long names before them.
 const PROBE: usize = 19 * 32;
+/// How far into the data area the folder search looks. Probing every free cluster of a large
+/// card takes millions of small reads (tens of minutes on a card reader). Cameras make their
+/// folders (`DCIM`, `100CANON`) right after formatting, so they sit near the start; files
+/// beyond this are still found by the deep search.
+const SEARCH_SPAN: u64 = 2 * 1024 * 1024 * 1024;
 
 struct OrphanDir {
     cluster: u32,
@@ -136,6 +141,9 @@ fn find_dirs(
     let mut buf = vec![0u8; probe_len];
     let mut cluster = 2u32;
     let mut steps = 0u32;
+    let limit = heap
+        .offset(cluster)
+        .map_or(0, |start| start.saturating_add(SEARCH_SPAN));
     while heap.valid(cluster) {
         steps = steps.wrapping_add(1);
         if steps.is_multiple_of(1024) && scan.stop() {
@@ -147,7 +155,7 @@ fn find_dirs(
         let Some(offset) = heap.offset(cluster) else {
             break;
         };
-        if offset.saturating_add(heap.cluster_size) > heap.end {
+        if offset.saturating_add(heap.cluster_size) > heap.end || offset >= limit {
             break;
         }
         let mut advance = 1u32;

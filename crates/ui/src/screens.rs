@@ -488,7 +488,11 @@ fn scanning(app: &mut App, ui: &mut Ui, t: &Theme) {
                 w::progress(ui, app.fraction as f32, width.min(460.0));
                 gap(ui, 10.0);
                 let pct = (app.fraction * 100.0).floor() as u32;
-                let mut line = format!("{pct}% of the {noun} checked");
+                let mut line = if app.stage == Some(oopsie_recovery::model::Stage::Names) {
+                    format!("First, reading the list of what's on the {noun}")
+                } else {
+                    format!("{pct}% of the {noun} checked")
+                };
                 if let Some(left) = app.time_left() {
                     line.push_str(&format!(". {left}"));
                 }

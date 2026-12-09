@@ -105,36 +105,44 @@ pub fn card(painter: &Painter, rect: Rect, theme: &Theme, name: &str, amount: &s
     job.wrap.max_rows = 2;
     let g = painter.layout_job(job);
     painter.galley(inner.left_top(), g, theme.label_ink);
-    let mut big = egui::text::LayoutJob::default();
-    big.append(
-        amount,
-        0.0,
-        egui::TextFormat {
-            font_id: egui::FontId::new(
-                34.0 * s,
-                crate::fonts::family(crate::fonts::Weight::Heavy, 34.0),
-            ),
-            color: theme.label_ink,
-            extra_letter_spacing: -1.0,
-            ..Default::default()
-        },
+    // The amount and its unit sit on one baseline. Laid out separately, because a mixed-size
+    // row aligns the boxes rather than the baselines.
+    let scale = s;
+    let text = |s: &str, size: f32, spacing: f32| {
+        let mut job = egui::text::LayoutJob::default();
+        job.append(
+            s,
+            0.0,
+            egui::TextFormat {
+                font_id: egui::FontId::new(
+                    size * scale,
+                    crate::fonts::family(crate::fonts::Weight::Heavy, size),
+                ),
+                color: theme.label_ink,
+                extra_letter_spacing: spacing,
+                ..Default::default()
+            },
+        );
+        painter.layout_job(job)
+    };
+    let big = text(amount, 34.0, -1.0);
+    let small = text(unit, 16.0, 0.0);
+    let big_pos = pos2(inner.left(), inner.bottom() - big.size().y);
+    let base = big_pos.y + baseline(&big);
+    let small_pos = pos2(
+        big_pos.x + big.size().x + 5.0 * scale,
+        base - baseline(&small),
     );
-    big.append(
-        &format!(" {unit}"),
-        0.0,
-        egui::TextFormat {
-            font_id: egui::FontId::new(
-                16.0 * s,
-                crate::fonts::family(crate::fonts::Weight::Heavy, 16.0),
-            ),
-            color: theme.label_ink,
-            valign: egui::Align::BOTTOM,
-            ..Default::default()
-        },
-    );
-    let g = painter.layout_job(big);
-    let pos = pos2(inner.left(), inner.bottom() - g.size().y);
-    painter.galley(pos, g, theme.label_ink);
+    painter.galley(big_pos, big, theme.label_ink);
+    painter.galley(small_pos, small, theme.label_ink);
+}
+
+/// The baseline of a galley's first row, from its top.
+fn baseline(g: &egui::Galley) -> f32 {
+    g.rows
+        .first()
+        .and_then(|r| r.row.glyphs.first().map(|gl| r.pos.y + gl.pos.y))
+        .unwrap_or_else(|| g.size().y)
 }
 
 /// The card with the map of its surface in place of the label.
