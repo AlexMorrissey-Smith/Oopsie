@@ -12,6 +12,10 @@ pub use app::App;
 use eframe::egui;
 
 impl eframe::App for App {
+    fn on_exit(&mut self) {
+        self.quit();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if !fonts_ready(ui.ctx()) {
             // Fonts set this frame take effect on the next; draw nothing until then.

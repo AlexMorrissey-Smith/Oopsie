@@ -35,6 +35,7 @@ fn main() -> ExitCode {
             ),
         ..Default::default()
     };
+    std::thread::spawn(oopsie_ui::app::clean_old_work_dirs);
     let result = eframe::run_native(
         "Oopsie",
         options,

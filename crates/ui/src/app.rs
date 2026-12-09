@@ -107,6 +107,12 @@ pub struct App {
     open_rx: Option<Receiver<std::io::Result<ScanJob>>>,
     /// The scan running or finished.
     pub job: Option<ScanJob>,
+    /// The folder the current scan keeps its thumbnails and working files in.
+    work: Option<PathBuf>,
+    /// A file being copied out for a quick look.
+    pub looking: Option<Look>,
+    /// The quick look window open now.
+    look_window: Option<std::process::Child>,
     /// Files found, by id.
     pub found: BTreeMap<u64, Found>,
     /// Fraction of the drive looked through.
@@ -204,6 +210,9 @@ impl App {
             opening: Opening::Idle,
             open_rx: None,
             job: None,
+            work: None,
+            looking: None,
+            look_window: None,
             found: BTreeMap::new(),
             fraction: 0.0,
             offset: 0,
@@ -374,7 +383,104 @@ impl App {
                 }
             }
         }
+        if let Some(look) = &self.looking {
+            busy = true;
+            match look.rx.try_recv() {
+                Ok(Some(path)) => {
+                    self.looking = None;
+                    self.open_look(&path);
+                }
+                Ok(None) | Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                    self.looking = None;
+                }
+                Err(crossbeam_channel::TryRecvError::Empty) => {}
+            }
+        }
         busy
+    }
+
+    /// Shows a found file in a quick look window. It is copied off the drive first (into the
+    /// scan's working folder, never onto the drive); big videos take a moment, shown on the
+    /// thumbnail by [`App::look_progress`].
+    pub fn look(&mut self, id: u64) {
+        if self.looking.as_ref().is_some_and(|l| l.id == id) {
+            return;
+        }
+        if let Some(old) = self.looking.take() {
+            old.stop.store(true, Ordering::SeqCst);
+        }
+        let Some(f) = self.found.get(&id).cloned() else {
+            return;
+        };
+        let Some(source) = self.job.as_ref().and_then(ScanJob::source) else {
+            return;
+        };
+        let work = self
+            .work
+            .clone()
+            .unwrap_or_else(|| std::env::temp_dir().join("Oopsie"));
+        let path = work.join("look").join(id.to_string()).join(look_name(&f));
+        if path.exists() {
+            self.open_look(&path);
+            return;
+        }
+        let done = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = unbounded();
+        {
+            let done = Arc::clone(&done);
+            let stop = Arc::clone(&stop);
+            std::thread::spawn(move || {
+                let ok = recover::copy_for_look(source.as_ref(), &f, &path, &done, &stop).is_ok();
+                let _ = tx.send(ok.then_some(path));
+            });
+        }
+        self.looking = Some(Look {
+            id,
+            done,
+            total: self.found.get(&id).map_or(0, |f| f.size),
+            stop,
+            rx,
+        });
+    }
+
+    /// How far the copy for a quick look of `id` has got, from 0 to 1, while it runs.
+    pub fn look_progress(&self, id: u64) -> Option<f32> {
+        let l = self.looking.as_ref().filter(|l| l.id == id)?;
+        let done = l.done.load(Ordering::Relaxed) as f64;
+        Some((done / l.total.max(1) as f64).clamp(0.0, 1.0) as f32)
+    }
+
+    fn open_look(&mut self, path: &std::path::Path) {
+        use std::process::{Command, Stdio};
+        if let Some(mut old) = self.look_window.take() {
+            let _ = old.kill();
+            let _ = old.wait();
+        }
+        #[cfg(target_os = "macos")]
+        let mut cmd = {
+            let mut c = Command::new("/usr/bin/qlmanage");
+            c.arg("-p").arg(path);
+            c
+        };
+        #[cfg(target_os = "windows")]
+        let mut cmd = {
+            let mut c = Command::new("explorer");
+            c.arg(path);
+            c
+        };
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        let mut cmd = {
+            let mut c = Command::new("xdg-open");
+            c.arg(path);
+            c
+        };
+        self.look_window = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok();
     }
 
     fn cell_of(&self, offset: u64) -> usize {
@@ -606,9 +712,11 @@ impl App {
                 prompt: permission_prompt(d.kind, false),
             }
         };
+        let work = work_dir();
+        self.work = Some(work.clone());
         let options = ScanOptions {
             worker_exe: self.worker_exe.clone(),
-            work_dir: work_dir(),
+            work_dir: work,
             names_only: false,
             only_types: Vec::new(),
             inspector: Arc::clone(&self.inspector),
@@ -658,6 +766,25 @@ impl App {
     /// True while paused.
     pub fn paused(&self) -> bool {
         self.job.as_ref().is_some_and(ScanJob::is_paused)
+    }
+
+    /// Quits: ends the scan and its helpers at once and removes the scan's working files.
+    /// Never waits more than a moment, so the app closes when asked.
+    pub fn quit(&mut self) {
+        oopsie_recovery::preview::stop_system_thumbnails();
+        if let Some(look) = self.looking.take() {
+            look.stop.store(true, Ordering::SeqCst);
+        }
+        if let Some(mut w) = self.look_window.take() {
+            let _ = w.kill();
+            let _ = w.wait();
+        }
+        self.stop_saving();
+        self.stop_copy();
+        self.job = None;
+        if let Some(work) = self.work.take() {
+            let _ = std::fs::remove_dir_all(work);
+        }
     }
 
     /// Stops looking; what's found stays.
@@ -978,6 +1105,66 @@ fn home() -> PathBuf {
 }
 
 /// Oopsie's working folder for one scan, on the computer's own drive.
+/// How a scan's working folder name starts.
+const WORK_PREFIX: &str = "scan-"; // copy-lint: not shown
+
+/// Removes working folders left by earlier runs that ended without cleaning up (a crash, a
+/// forced quit). Folders from the last day are kept, in case another copy of Oopsie is running.
+pub fn clean_old_work_dirs() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir().join("Oopsie")) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    for e in entries.flatten() {
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| now.duration_since(t).ok())
+            .is_some_and(|age| age > Duration::from_secs(24 * 3600));
+        let ours = e.file_name().to_string_lossy().starts_with(WORK_PREFIX);
+        if old && ours {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+/// A file being copied off the drive for a quick look.
+#[derive(Debug)]
+pub struct Look {
+    /// The file.
+    pub id: u64,
+    done: Arc<std::sync::atomic::AtomicU64>,
+    total: u64,
+    stop: Arc<AtomicBool>,
+    rx: Receiver<Option<PathBuf>>,
+}
+
+/// The name a quick look copy gets: the file's own name, or the one Oopsie gives it, made
+/// safe as a single file name.
+fn look_name(f: &Found) -> String {
+    let name = if f.name.is_empty() {
+        oopsie_recovery::naming::file_name(f)
+    } else {
+        f.name.clone()
+    };
+    let safe: String = name
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '\0') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if safe.trim_matches('.').is_empty() {
+        format!("file.{}", f.ext) // copy-lint: not shown
+    } else {
+        safe
+    }
+}
+
 pub fn work_dir() -> PathBuf {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -985,7 +1172,7 @@ pub fn work_dir() -> PathBuf {
         .unwrap_or(0);
     std::env::temp_dir()
         .join("Oopsie")
-        .join(format!("scan-{stamp}")) // copy-lint: not shown
+        .join(format!("{WORK_PREFIX}{stamp}"))
 }
 
 /// Verdict words for the results.

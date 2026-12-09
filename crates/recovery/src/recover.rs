@@ -306,6 +306,57 @@ fn plain_reason(e: &io::Error) -> String {
     }
 }
 
+/// Copies one found file to `path`, for a quick look rather than for keeping: no checks, no
+/// receipt. Unreadable stretches become zeros. `done` counts bytes copied; setting `stop` ends
+/// the copy early with an `Interrupted` error and removes the partial file.
+pub fn copy_for_look(
+    source: &dyn BlockSource,
+    file: &Found,
+    path: &Path,
+    done: &std::sync::atomic::AtomicU64,
+    stop: &std::sync::atomic::AtomicBool,
+) -> io::Result<()> {
+    use std::sync::atomic::Ordering;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let result = (|| {
+        let mut out = BufWriter::new(File::create(path)?);
+        let mut left = file.size;
+        let mut buf = vec![0u8; CHUNK];
+        for run in &file.runs {
+            let mut off = run.offset;
+            let mut run_left = run.len.min(left);
+            while run_left > 0 {
+                if stop.load(Ordering::SeqCst) {
+                    return Err(io::Error::from(io::ErrorKind::Interrupted));
+                }
+                let want = run_left.min(CHUNK as u64) as usize;
+                let Some(chunk) = buf.get_mut(..want) else {
+                    break;
+                };
+                let got = source.read_at(off, chunk).unwrap_or_else(|_| {
+                    chunk.fill(0);
+                    want
+                });
+                if got == 0 {
+                    return out.flush();
+                }
+                out.write_all(chunk.get(..got).unwrap_or_default())?;
+                done.fetch_add(got as u64, Ordering::Relaxed);
+                off = off.saturating_add(got as u64);
+                run_left = run_left.saturating_sub(got as u64);
+                left = left.saturating_sub(got as u64);
+            }
+        }
+        out.flush()
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
 fn save_one(source: &dyn BlockSource, file: &Found, dir: &Path, path: &Path) -> io::Result<Saved> {
     fs::create_dir_all(dir)?;
     let tmp = path.with_extension(format!(
@@ -412,6 +463,43 @@ mod tests {
     use super::*;
     use crate::model::{Kind, Origin, Run, Verdict};
     use crate::source::MemSource;
+
+    #[test]
+    fn copy_for_look_joins_runs_and_can_stop() {
+        use std::sync::atomic::{AtomicBool, AtomicU64};
+        let disk: Vec<u8> = (0..3_000_000u32).map(|i| (i % 253) as u8).collect();
+        let f = found(
+            1,
+            "a.jpg",
+            vec![
+                Run {
+                    offset: 2_000_000,
+                    len: 900_000,
+                },
+                Run {
+                    offset: 10,
+                    len: 1_500_000,
+                },
+            ],
+            2_400_000,
+        );
+        let dir = tempfile::tempdir().unwrap_or_else(|_| std::process::abort());
+        let path = dir.path().join("look").join("a.jpg");
+        let done = AtomicU64::new(0);
+        let src = MemSource(disk.clone());
+        assert!(copy_for_look(&src, &f, &path, &done, &AtomicBool::new(false)).is_ok());
+        let want: Vec<u8> = disk[2_000_000..2_900_000]
+            .iter()
+            .chain(&disk[10..1_500_010])
+            .copied()
+            .collect();
+        assert_eq!(fs::read(&path).unwrap_or_default(), want);
+        assert_eq!(done.into_inner(), 2_400_000);
+
+        let stopped = copy_for_look(&src, &f, &path, &AtomicU64::new(0), &AtomicBool::new(true));
+        assert!(stopped.is_err());
+        assert!(!path.exists());
+    }
 
     fn found(id: u64, name: &str, runs: Vec<Run>, size: u64) -> Found {
         Found {

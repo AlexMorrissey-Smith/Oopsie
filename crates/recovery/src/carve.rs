@@ -423,6 +423,14 @@ impl CarveProcess {
         self.say("stop");
     }
 
+    /// Ends the worker at once, without waiting for it to wind down. For quitting.
+    pub fn kill(&mut self) {
+        if let Ok(None) = self.child.try_wait() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
     /// Waits for the worker to exit.
     pub fn wait(&mut self) -> io::Result<()> {
         if let Ok(mut guard) = self.stdin.lock() {

@@ -31,6 +31,8 @@ use std::io::{BufWriter, Cursor};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
+pub use quicklook::quit as stop_system_thumbnails;
+
 /// Longest side of a thumbnail, in pixels.
 pub const THUMB_SIZE: u32 = 320;
 
@@ -131,7 +133,10 @@ fn inspect_inner(data: &[u8], file: Option<&Path>, ext: &str, thumb_path: &Path)
     } else if out.system_thumb
         && !matches!(out.verdict, Verdict::ProbablyDamaged(_))
         && let Some(f) = file
-        && let Some(picture) = quicklook::thumbnail(f, THUMB_SIZE)
+        && let Some(picture) = (kind == Kind::Video)
+            .then(|| quicklook::video_frame(f, THUMB_SIZE))
+            .flatten()
+            .or_else(|| quicklook::thumbnail(f, THUMB_SIZE))
         // Quick Look has already turned the picture upright.
         && write_thumb(picture, None, thumb_path)
     {

@@ -194,10 +194,24 @@ impl ScanJob {
 }
 
 impl Drop for ScanJob {
+    /// Stops the scan without making the caller wait long: the worker is ended at once, and
+    /// the scan thread gets two seconds to finish before it is left to end on its own. (On
+    /// quit, the process exit ends it.)
     fn drop(&mut self) {
         self.stop();
+        if let Ok(mut slot) = self.carve.lock()
+            && let Some(p) = slot.as_mut()
+        {
+            p.kill();
+        }
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            let until = std::time::Instant::now() + Duration::from_secs(2);
+            while !t.is_finished() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if t.is_finished() {
+                let _ = t.join();
+            }
         }
     }
 }
@@ -364,7 +378,7 @@ fn run(
                                 }
                                 Err(_) => false,
                             };
-                            if dup {
+                            if dup || flags.stop.load(Ordering::SeqCst) {
                                 let _ = std::fs::remove_file(&staged);
                                 continue;
                             }
@@ -550,6 +564,17 @@ fn check_from_source(
     let partial = (data.len() as u64) < f.size;
     let thumb = thumbs.join(format!("{}.jpg", f.id));
     let mut result = inspector(&data, None, &f.ext, &thumb);
+    if result.2.is_none() && f.kind == Kind::Video {
+        // Videos need the system's help for a picture, and it wants a file. Copying a whole
+        // video off the drive is slow, so make a stand-in of the same size holding only the
+        // start and the end (where the index often is); the gap reads as zeros and costs no
+        // disk space. That's enough for the opening frame.
+        if let Some(peek) = peek_file(source, f, &data, thumbs) {
+            let again = inspector(&data, Some(&peek), &f.ext, &thumb);
+            result.2 = again.2;
+            let _ = std::fs::remove_file(&peek);
+        }
+    }
     if partial && matches!(result.0, Verdict::PartlyDamaged(_)) {
         // We only read the start, so a missing end proves nothing.
         result.0 = if result.2.is_some() {
@@ -559,6 +584,67 @@ fn check_from_source(
         };
     }
     apply(f, result);
+}
+
+/// How much of a video's end goes into its stand-in file (see [`check_from_source`]).
+const PEEK_TAIL: u64 = 4 * 1024 * 1024;
+
+/// Reads `len` bytes of a found file from `start` (counted within the file), following its
+/// runs. Returns fewer bytes when the file or the drive ends.
+pub fn read_found_at(source: &dyn BlockSource, f: &Found, start: u64, len: u64) -> Vec<u8> {
+    let end = start.saturating_add(len).min(f.size);
+    let Ok(cap) = usize::try_from(end.saturating_sub(start)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(cap);
+    let mut pos = 0u64;
+    for r in &f.runs {
+        if pos >= end {
+            break;
+        }
+        let r_end = pos.saturating_add(r.len);
+        if r_end > start {
+            let from = start.max(pos);
+            let to = end.min(r_end);
+            let Ok(n) = usize::try_from(to - from) else {
+                break;
+            };
+            let mut buf = vec![0u8; n];
+            match source.read_at(r.offset.saturating_add(from - pos), &mut buf) {
+                Ok(got) if got == n => out.extend_from_slice(&buf),
+                Ok(got) => {
+                    out.extend_from_slice(buf.get(..got).unwrap_or_default());
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+        pos = r_end;
+    }
+    out
+}
+
+/// Writes a sparse stand-in for a found file: its full size, with `head` at the start and the
+/// last [`PEEK_TAIL`] bytes at the end. Returns its path.
+fn peek_file(source: &dyn BlockSource, f: &Found, head: &[u8], dir: &Path) -> Option<PathBuf> {
+    use std::io::{Seek, SeekFrom, Write};
+    let tail_start = f.size.saturating_sub(PEEK_TAIL).max(head.len() as u64);
+    let tail = read_found_at(source, f, tail_start, PEEK_TAIL);
+    std::fs::create_dir_all(dir).ok()?;
+    let path = dir.join(format!("{}-peek.{}", f.id, f.ext));
+    let write = || -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&path)?;
+        file.set_len(f.size)?;
+        file.write_all(head)?;
+        file.seek(SeekFrom::Start(tail_start))?;
+        file.write_all(&tail)?;
+        Ok(())
+    };
+    if write().is_err() {
+        let _ = std::fs::remove_file(&path);
+        return None;
+    }
+    Some(path)
 }
 
 fn read_capped(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
@@ -581,6 +667,87 @@ pub fn default_inspector() -> Inspector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::MemSource;
+
+    #[test]
+    fn read_found_at_follows_runs() {
+        let disk: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
+        // The file: 100 bytes at 500, then 50 bytes at 100.
+        let f = carved(
+            1,
+            "bin",
+            150,
+            vec![
+                Run {
+                    offset: 500,
+                    len: 100,
+                },
+                Run {
+                    offset: 100,
+                    len: 50,
+                },
+            ],
+        );
+        let src = MemSource(disk.clone());
+        let whole: Vec<u8> = disk[500..600]
+            .iter()
+            .chain(&disk[100..150])
+            .copied()
+            .collect();
+        assert_eq!(read_found_at(&src, &f, 0, 150), whole);
+        assert_eq!(read_found_at(&src, &f, 90, 20), whole[90..110]);
+        assert_eq!(read_found_at(&src, &f, 140, 100), whole[140..]);
+        assert!(read_found_at(&src, &f, 150, 10).is_empty());
+        assert!(read_found_at(&src, &f, u64::MAX, u64::MAX).is_empty());
+    }
+
+    /// A video found by name, read straight from the drive, gets its opening frame as a
+    /// thumbnail without being copied off whole. Needs macOS, and ffmpeg to make the video.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn videos_read_from_the_drive_get_a_frame() {
+        let dir = tempfile::tempdir().unwrap_or_else(|_| std::process::abort());
+        let video = dir.path().join("v.mp4");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=1280x720:rate=25")
+            // Noise keeps it from compressing, so it's far bigger than what is read.
+            .args(["-vf", "noise=alls=60:allf=t", "-t", "6"])
+            .args(["-c:v", "libx264", "-preset", "ultrafast"])
+            .arg(&video)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !made {
+            eprintln!("skipped: ffmpeg missing");
+            return;
+        }
+        let bytes = std::fs::read(&video).unwrap_or_default();
+        assert!(
+            bytes.len() as u64 > 4 * CHECK_HEAD + PEEK_TAIL,
+            "the video should be bigger than the reads"
+        );
+        let mut disk = vec![0u8; 4096];
+        disk.extend_from_slice(&bytes);
+        let mut f = carved(
+            7,
+            "mp4",
+            bytes.len() as u64,
+            vec![Run {
+                offset: 4096,
+                len: bytes.len() as u64,
+            }],
+        );
+        let thumbs = dir.path().join("thumbs");
+        std::fs::create_dir_all(&thumbs).unwrap_or_default();
+        check_from_source(&mut f, &MemSource(disk), &default_inspector(), &thumbs);
+        let thumb = f.thumb.clone();
+        assert!(thumb.as_ref().is_some_and(|p| p.exists()), "no thumbnail");
+        // The stand-in file is gone afterwards.
+        let left: Vec<_> = std::fs::read_dir(&thumbs)
+            .map(|d| d.flatten().map(|e| e.file_name()).collect())
+            .unwrap_or_default();
+        assert_eq!(left.len(), 1, "{left:?}");
+    }
 
     #[test]
     fn claimed_ranges() {

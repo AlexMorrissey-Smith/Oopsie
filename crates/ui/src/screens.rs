@@ -746,6 +746,7 @@ fn grid(app: &mut App, ui: &mut Ui, t: &Theme, ids: &[u64]) {
     let cell_w = (width - gap_px * (cols as f32 - 1.0)) / cols as f32;
     let thumb_h = cell_w * 2.0 / 3.0;
     let row_h = thumb_h + 5.0 + 16.0;
+    let mut look_now = None;
     for chunk in ids.chunks(cols) {
         let (row, _) = ui.allocate_exact_size(vec2(width, row_h), Sense::hover());
         if !ui.is_rect_visible(row) {
@@ -783,7 +784,62 @@ fn grid(app: &mut App, ui: &mut Ui, t: &Theme, ids: &[u64]) {
                         egui::Stroke::new(1.5, egui::Color32::from_white_alpha(220)),
                     );
                 }
-                if resp.clicked() {
+                // "Look" opens a bigger view. It shows on hover, and Space does the same.
+                let look_g = ui.painter().layout_job(Text::Small.job(
+                    "Look",
+                    egui::Color32::WHITE,
+                    f32::INFINITY,
+                ));
+                let look_rect = Rect::from_min_size(
+                    pos2(
+                        thumb.left() + 8.0,
+                        thumb.bottom() - 8.0 - look_g.size().y - 8.0,
+                    ),
+                    look_g.size() + vec2(20.0, 8.0),
+                );
+                let look_resp = ui
+                    .interact(look_rect, ui.scope_id().with(("look", id)), Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                look_resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        true,
+                        format!("Look at {}", display_name(f)),
+                    )
+                });
+                let id_now = *id;
+                if let Some(p) = app.look_progress(id_now) {
+                    let bar = Rect::from_min_size(
+                        pos2(thumb.left() + 8.0, thumb.bottom() - 12.0),
+                        vec2(thumb.width() - 16.0, 4.0),
+                    );
+                    let paint = ui.painter();
+                    paint.rect_filled(
+                        bar,
+                        egui::CornerRadius::same(2),
+                        egui::Color32::from_black_alpha(160),
+                    );
+                    let mut fill = bar;
+                    fill.set_width(bar.width() * p.max(0.03));
+                    paint.rect_filled(fill, egui::CornerRadius::same(2), t.accent);
+                } else if resp.hovered() || look_resp.hovered() {
+                    let bg = if look_resp.hovered() { 220 } else { 160 };
+                    ui.painter().rect_filled(
+                        look_rect,
+                        egui::CornerRadius::same(10),
+                        egui::Color32::from_black_alpha(bg),
+                    );
+                    ui.painter().galley(
+                        look_rect.min + vec2(10.0, 4.0),
+                        look_g,
+                        egui::Color32::WHITE,
+                    );
+                }
+                let space = (resp.hovered() || look_resp.hovered())
+                    && ui.input(|i| i.key_pressed(egui::Key::Space));
+                if look_resp.clicked() || space {
+                    look_now = Some(id_now);
+                } else if resp.clicked() {
                     if on {
                         app.picked.remove(id);
                     } else {
@@ -804,6 +860,9 @@ fn grid(app: &mut App, ui: &mut Ui, t: &Theme, ids: &[u64]) {
                 .galley(pos2(x, thumb.bottom() + 5.0), g, t.text_faint);
         }
         gap(ui, gap_px);
+    }
+    if let Some(id) = look_now {
+        app.look(id);
     }
 }
 

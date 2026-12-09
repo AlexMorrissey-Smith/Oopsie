@@ -294,3 +294,18 @@ fn results_start_with_nothing_chosen() {
     h.step();
     assert_eq!(h.state().picked.len(), 23);
 }
+
+#[test]
+fn look_does_not_choose_the_photo() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app_with_scan(dir.path(), 1.0, true, false);
+    app.screen = Screen::Results;
+    let mut h = harness(app);
+    h.get_by_label("Look at IMG_0401.CR3").hover();
+    h.step();
+    shot(&mut h, "06d-results-look-on-hover");
+    h.get_by_label("Look at IMG_0401.CR3").click();
+    h.step();
+    h.step();
+    assert!(h.state().picked.is_empty());
+}
