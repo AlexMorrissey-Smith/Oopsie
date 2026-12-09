@@ -312,11 +312,10 @@ fn what_happened(app: &mut App, ui: &mut Ui, t: &Theme) {
 }
 
 fn permission(app: &mut App, ui: &mut Ui, t: &Theme) {
-    let name = app
+    let kind = app
         .chosen
         .as_ref()
-        .map(|d| d.name.clone())
-        .unwrap_or_default();
+        .map_or(DriveKind::MemoryCard, |d| d.kind);
     page(ui, t, 40.0, |ui| {
         if w::back(ui).clicked() {
             app.screen = Screen::WhatHappened;
@@ -326,7 +325,7 @@ fn permission(app: &mut App, ui: &mut Ui, t: &Theme) {
             ui.vertical(|ui| {
                 ui.set_width(520.0);
                 let (title, body, how) = if cfg!(target_os = "macos") {
-                    ("Your Mac will ask for your password", "To look at every part of the card, including the parts with deleted photos, Oopsie needs your permission once.", "Type the password you use to log in to this Mac, then click Allow.")
+                    ("Your Mac will ask for your password", "To look at every part of the card, including the parts with deleted photos, Oopsie needs your permission once.", "Use Touch ID, or click Use Password and type the password you use to log in to this Mac.")
                 } else if cfg!(windows) {
                     ("Oopsie needs permission to read the card", "To look at every part of the card, including the parts with deleted photos, Oopsie must run as administrator.", "If Windows asks whether to let Oopsie make changes, click Yes. Oopsie still only reads the card.")
                 } else {
@@ -346,7 +345,7 @@ fn permission(app: &mut App, ui: &mut Ui, t: &Theme) {
             });
             if cfg!(target_os = "macos") {
                 ui.add_space(64.0);
-                prompt_picture(ui, t, &name);
+                prompt_picture(ui, t, kind);
             }
         });
         let bottom = ui.max_rect().bottom();
@@ -383,45 +382,74 @@ fn permission(app: &mut App, ui: &mut Ui, t: &Theme) {
     });
 }
 
+/// The app icon as a texture, decoded once per context.
+fn app_icon(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let id = egui::Id::NULL.with("oopsie-app-icon");
+    if let Some(tex) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return Some(tex);
+    }
+    let bytes = include_bytes!("../../../apps/oopsie/assets/icon-256.png");
+    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    let color = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
+    let tex = ctx.load_texture("oopsie-app-icon", color, egui::TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    Some(tex)
+}
+
 /// A drawing of the macOS prompt, so the real one isn't a surprise.
-fn prompt_picture(ui: &mut Ui, t: &Theme, name: &str) {
-    let (rect, _) = ui.allocate_exact_size(vec2(320.0, 250.0), Sense::hover());
+fn prompt_picture(ui: &mut Ui, t: &Theme, kind: DriveKind) {
+    let (rect, _) = ui.allocate_exact_size(vec2(300.0, 300.0), Sense::hover());
     let p = ui.painter();
-    p.rect_filled(rect, egui::CornerRadius::same(14), theme::hex(0x2B2B2D));
+    p.rect_filled(rect, egui::CornerRadius::same(24), theme::hex(0x2B2B2D));
     p.rect_stroke(
         rect,
-        egui::CornerRadius::same(14),
+        egui::CornerRadius::same(24),
         egui::Stroke::new(1.0, theme::hex(0x3C3C3E)),
         egui::StrokeKind::Inside,
     );
-    let x = rect.left() + 22.0;
-    let mut y = rect.top() + 22.0;
-    let g = p.layout_job(Text::Strong.job(
-        format!("Oopsie wants to read the disk \u{201C}{name}\u{201D}."),
-        t.text_body,
-        276.0,
-    ));
-    let h = g.size().y;
-    p.galley(pos2(x, y), g, t.text_body);
-    y += h + 6.0;
-    let g = p.layout_job(Text::Small.job("Enter your password to allow this.", t.text_dim, 276.0));
-    p.galley(pos2(x, y), g, t.text_dim);
-    y += 30.0;
-    for _ in 0..2 {
-        let f = Rect::from_min_size(pos2(x, y), vec2(276.0, 26.0));
-        p.rect_filled(f, egui::CornerRadius::same(6), theme::hex(0x1F1F21));
-        y += 34.0;
+    let x = rect.left() + 24.0;
+    let width = rect.width() - 48.0;
+    let mut y = rect.top() + 24.0;
+    // Oopsie's own icon, as macOS shows it in the prompt.
+    let tile = Rect::from_min_size(pos2(x - 4.0, y - 4.0), vec2(56.0, 56.0));
+    if let Some(icon) = app_icon(ui.ctx()) {
+        p.image(
+            icon.id(),
+            tile,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            egui::Color32::WHITE,
+        );
     }
-    let deny = Rect::from_min_size(pos2(rect.right() - 22.0 - 160.0, y + 4.0), vec2(76.0, 28.0));
-    let allow = Rect::from_min_size(pos2(rect.right() - 22.0 - 76.0, y + 4.0), vec2(76.0, 28.0));
-    p.rect_filled(deny, egui::CornerRadius::same(7), theme::hex(0x48484A));
-    p.rect_filled(allow, egui::CornerRadius::same(7), theme::hex(0x3478F6));
-    w::centred(p, deny, "Deny", Text::Small, t.text_body);
-    w::centred(p, allow, "Allow", Text::Small, theme::hex(0xFFFFFF));
+    y += 48.0 + 14.0;
+    let title = p.layout_job(Text::Strong.job("Oopsie wants to make changes.", t.text_body, width));
+    let h = title.size().y;
+    p.galley(pos2(x, y), title, t.text_body);
+    y += h + 6.0;
+    let body = p.layout_job(Text::Small.job(
+        crate::app::permission_prompt(kind, false),
+        t.text_dim,
+        width,
+    ));
+    let h = body.size().y;
+    p.galley(pos2(x, y), body, t.text_dim);
+    y += h + 16.0;
+    let first = Rect::from_min_size(pos2(x, y), vec2(width, 30.0));
+    p.rect_filled(first, egui::CornerRadius::same(15), theme::hex(0x48484A));
+    p.rect_stroke(
+        first.expand(2.0),
+        egui::CornerRadius::same(17),
+        egui::Stroke::new(2.0, theme::hex(0x3478F6)),
+        egui::StrokeKind::Inside,
+    );
+    w::centred(p, first, "Use Password", Text::Small, t.text_body);
+    let second = Rect::from_min_size(pos2(x, y + 38.0), vec2(width, 30.0));
+    p.rect_filled(second, egui::CornerRadius::same(15), theme::hex(0x3A3A3C));
+    w::centred(p, second, "Cancel", Text::Small, t.text_body);
     let g = p.layout_job(Text::Note.job(
         "What you'll see. The window comes from macOS.",
         t.text_faint,
-        320.0,
+        300.0,
     ));
     p.galley(pos2(rect.left(), rect.bottom() + 10.0), g, t.text_faint);
 }

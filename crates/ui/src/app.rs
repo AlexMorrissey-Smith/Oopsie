@@ -594,7 +594,7 @@ impl App {
         } else {
             ScanTarget::Drive {
                 path: d.path.clone(),
-                prompt: "Oopsie needs your permission to read this card. It never changes anything on it.".into(),
+                prompt: permission_prompt(d.kind, false),
             }
         };
         let options = ScanOptions {
@@ -747,7 +747,7 @@ impl App {
             let result = (|| -> Result<PathBuf, String> {
                 let source = oopsie_recovery::device::DeviceSource::open(
                     &d.path,
-                    "Oopsie needs your permission to copy this card. It never changes anything on it.",
+                    &permission_prompt(d.kind, true),
                 )
                 .map_err(|e| refused_reason(&e))?;
                 if let Some(parent) = dest.parent() {
@@ -807,7 +807,7 @@ impl App {
             } else {
                 oopsie_recovery::device::DeviceSource::open(
                     &d.path,
-                    "Oopsie needs your permission to read this drive.",
+                    &permission_prompt(d.kind, false),
                 )
                 .map(|s| oopsie_recovery::partition::find_lost(&s))
             };
@@ -880,6 +880,20 @@ impl App {
             apply_repair(&mut FileWriter(file), &plan, &r.backup).map_err(|e| e.to_string())
         })();
         r.result = Some(result);
+    }
+}
+
+/// The sentence the system password prompt shows under "Oopsie wants to make changes".
+pub fn permission_prompt(kind: DriveKind, copy: bool) -> String {
+    let noun = crate::words::noun(kind);
+    if copy {
+        format!(
+            "Oopsie wants to read your {noun} to make a safe copy of it. Nothing on the {noun} will change."
+        )
+    } else {
+        format!(
+            "Oopsie wants to read your {noun} to find your photos. Nothing on the {noun} will change."
+        )
     }
 }
 
