@@ -19,6 +19,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 
 [dev-dependencies]
 tempfile.workspace = true
+fatfs = { version = "0.3", default-features = false, features = ["std", "alloc"] }
 
 [lints]
 workspace = true
