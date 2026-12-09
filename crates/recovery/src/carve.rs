@@ -336,11 +336,11 @@ impl CarveProcess {
     }
 
     fn say(&self, word: &str) {
-        if let Ok(mut guard) = self.stdin.lock() {
-            if let Some(stdin) = guard.as_mut() {
-                let _ = writeln!(stdin, "{word}");
-                let _ = stdin.flush();
-            }
+        if let Ok(mut guard) = self.stdin.lock()
+            && let Some(stdin) = guard.as_mut()
+        {
+            let _ = writeln!(stdin, "{word}");
+            let _ = stdin.flush();
         }
     }
 
