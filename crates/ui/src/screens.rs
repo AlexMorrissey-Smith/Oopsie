@@ -652,6 +652,20 @@ fn results(app: &mut App, ui: &mut Ui, t: &Theme) {
                         format!("Still looking, {}% checked. More may appear.", (app.fraction * 100.0).floor() as u32)
                     };
                     w::text(ui, Text::Body, &sub, t.text_dim, 760.0);
+                    // Files that were never deleted are hidden by default: people come here
+                    // for what they lost.
+                    let on_card = app.on_card();
+                    if on_card > 0 {
+                        gap(ui, 4.0);
+                        let link = if app.show_on_card {
+                            format!("Hide the {} still on the {noun}", count(on_card, "file", "files"))
+                        } else {
+                            format!("Also show the {} still on the {noun}", count(on_card, "file", "files"))
+                        };
+                        if w::link(ui, Text::Small, &link).clicked() {
+                            app.show_on_card = !app.show_on_card;
+                        }
+                    }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Max), |ui| {
                     w::segmented(ui, &mut app.grouping, &["By day", &format!("As on the {noun}")]);
@@ -663,8 +677,10 @@ fn results(app: &mut App, ui: &mut Ui, t: &Theme) {
                 let groups = group(app);
                 if groups.is_empty() {
                     gap(ui, 40.0);
-                    let s = if app.finished { "Nothing was found. If the card was used after the photos were lost, newer photos may have replaced them." } else { "Nothing yet. Photos appear here as soon as Oopsie finds them." };
-                    w::text(ui, Text::Lead, s, t.text_dim, 600.0);
+                    let s = if app.on_card() > 0 && !app.show_on_card {
+                        if app.finished { format!("No deleted photos were found. Everything Oopsie found is still on the {noun}.") } else { format!("No deleted photos yet. Everything found so far is still on the {noun}.") }
+                    } else if app.finished { "Nothing was found. If the card was used after the photos were lost, newer photos may have replaced them.".to_string() } else { "Nothing yet. Photos appear here as soon as Oopsie finds them.".to_string() };
+                    w::text(ui, Text::Lead, &s, t.text_dim, 600.0);
                 }
                 let mut hovered = None;
                 for (label, ids) in groups {
@@ -706,7 +722,7 @@ fn results(app: &mut App, ui: &mut Ui, t: &Theme) {
 fn group(app: &App) -> Vec<(String, Vec<u64>)> {
     let (this_year, _, _) = words::today();
     let mut groups: std::collections::BTreeMap<(u8, String), Vec<u64>> = Default::default();
-    for f in app.found.values() {
+    for f in app.shown() {
         let key = if !f.verdict.is_good() {
             (3, "Might not open".to_string())
         } else if !f.kind.is_photo_or_video() {

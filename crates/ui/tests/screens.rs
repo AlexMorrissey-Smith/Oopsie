@@ -321,3 +321,34 @@ fn space_looks_closer_without_choosing() {
     assert_eq!(h.state().look_asked, Some(5));
     assert_eq!(h.state().picked.len(), 1);
 }
+
+#[test]
+fn files_still_on_the_card_are_hidden_until_asked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app_with_scan(dir.path(), 1.0, true, false);
+    let mut live = found(
+        41,
+        "2026-03-14",
+        Kind::Raw,
+        "cr3",
+        Verdict::OpensFine,
+        Some(thumb(dir.path(), 41)),
+    );
+    live.deleted = false;
+    live.name = "IMG_0441.CR3".into();
+    app.feed(ScanEvent::Found(Box::new(live)));
+    app.screen = Screen::Results;
+    let mut h = harness(app);
+    h.step();
+
+    assert!(h.query_by_label("IMG_0441.CR3").is_none());
+    h.state_mut().pick_all_good();
+    assert!(!h.state().picked.contains(&41));
+    h.state_mut().picked.clear();
+
+    h.get_by_label("Also show the 1 file still on the card").click();
+    h.step();
+    h.step();
+    assert!(h.state().show_on_card);
+    assert!(h.query_by_label("IMG_0441.CR3").is_some());
+}

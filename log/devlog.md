@@ -22,3 +22,4 @@ Append-only. One entry per session: date, what changed, what's next.
 - The deep search no longer writes found files to disk on macOS and Linux: the shim redirects PhotoRec's handle to a stream whose writes are dropped and whose reads come from the source through the file's location list. Carved files are checked from the source. Checked: 291 carved 11 MB photos and an 86 MB MP4 match byte for byte, with thumbnails, and nothing lands in the staging folder. Scan folders now record their owner process, and startup removes folders whose owner has gone.
 - Space looks closer (Quick Look) at the photo under the mouse, or the one clicked last; the Look button is gone.
 - Released v0.1.0 (notarised Mac build added by hand). The release workflow no longer builds for Mac, since that build must be signed and notarised locally.
+- Results hide files still on the card (not deleted) by default; a link shows them.

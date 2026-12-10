@@ -151,6 +151,9 @@ pub struct App {
     pub dest: PathBuf,
     /// Folders by day.
     pub by_day: bool,
+    /// Also show files that are still on the drive, not deleted. Off by default: results
+    /// show only what was lost.
+    pub show_on_card: bool,
     /// Why the destination can't be used, if it can't.
     pub dest_problem: Option<String>,
     save_rx: Option<Receiver<SaveMsg>>,
@@ -237,6 +240,7 @@ impl App {
             grouping: 0,
             dest: default_dest(),
             by_day: true,
+            show_on_card: false,
             dest_problem: None,
             save_rx: None,
             save_stop: Arc::new(AtomicBool::new(false)),
@@ -609,12 +613,25 @@ impl App {
         }
     }
 
-    /// Photos (including RAW) and videos found so far.
+    /// The found files the results show: only lost ones, unless files still on the drive
+    /// are shown too.
+    pub fn shown(&self) -> impl Iterator<Item = &Found> {
+        self.found
+            .values()
+            .filter(|f| f.deleted || self.show_on_card)
+    }
+
+    /// Files still on the drive, not deleted, which the results hide by default.
+    pub fn on_card(&self) -> usize {
+        self.found.values().filter(|f| !f.deleted).count()
+    }
+
+    /// Photos (including RAW) and videos the results show.
     pub fn counts(&self) -> (usize, usize, usize) {
         let mut photos = 0;
         let mut videos = 0;
         let mut other = 0;
-        for f in self.found.values() {
+        for f in self.shown() {
             match f.kind {
                 Kind::Photo | Kind::Raw => photos += 1,
                 Kind::Video => videos += 1,
@@ -638,16 +655,14 @@ impl App {
 
     /// The files "Get my photos back" saves.
     pub fn to_save(&self) -> Vec<&Found> {
-        self.found
-            .values()
+        self.shown()
             .filter(|f| self.picked.contains(&f.id))
             .collect()
     }
 
     /// Files that open fine and aren't chosen yet.
     pub fn good_not_picked(&self) -> usize {
-        self.found
-            .values()
+        self.shown()
             .filter(|f| f.verdict.is_good() && !self.picked.contains(&f.id))
             .count()
     }
@@ -655,8 +670,7 @@ impl App {
     /// Chooses every file that opens fine.
     pub fn pick_all_good(&mut self) {
         let good: Vec<u64> = self
-            .found
-            .values()
+            .shown()
             .filter(|f| f.verdict.is_good())
             .map(|f| f.id)
             .collect();
@@ -665,7 +679,7 @@ impl App {
 
     /// Files that might not open.
     pub fn damaged(&self) -> usize {
-        self.found.values().filter(|f| !f.verdict.is_good()).count()
+        self.shown().filter(|f| !f.verdict.is_good()).count()
     }
 
     /// Picks a drive and moves to the next question.
