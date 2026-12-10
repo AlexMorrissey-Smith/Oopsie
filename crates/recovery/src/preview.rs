@@ -554,6 +554,87 @@ fn cr3_meta(moov: &[u8]) -> Meta {
     meta
 }
 
+/// Where a CR3's timed-metadata sample (`CTMD`) sits, as (offset within the file, length).
+/// Some cameras (the EOS R5) keep their maker notes, with the shutter count, there rather than
+/// in `moov`. It usually sits near the end of the file, past what a check reads, so the caller
+/// reads it separately. `head` is the start of the file, holding `moov`.
+pub fn cr3_metadata_track(head: &[u8]) -> Option<(u64, u64)> {
+    let mut src = Src::new(head, None);
+    let top = isobmff::top_level(&mut src);
+    let moov = top.find(b"moov")?;
+    let moov = isobmff::body(&mut src, &moov);
+    let path = |buf: &[u8], from: usize, to: usize, typ: &[u8; 4]| {
+        isobmff::children(buf, from, to)
+            .into_iter()
+            .find(|b| &b.typ == typ)
+            .and_then(|b| Some((usize::try_from(b.body).ok()?, usize::try_from(b.end).ok()?)))
+    };
+    for trak in isobmff::children(&moov, 0, moov.len()) {
+        if &trak.typ != b"trak" {
+            continue;
+        }
+        let (Ok(tb), Ok(te)) = (usize::try_from(trak.body), usize::try_from(trak.end)) else {
+            continue;
+        };
+        let Some((mb, me)) = path(&moov, tb, te, b"mdia") else {
+            continue;
+        };
+        let Some((nb, ne)) = path(&moov, mb, me, b"minf") else {
+            continue;
+        };
+        let Some((sb, se)) = path(&moov, nb, ne, b"stbl") else {
+            continue;
+        };
+        let Some((db, _)) = path(&moov, sb, se, b"stsd") else {
+            continue;
+        };
+        // stsd: version and flags, entry count, then the first entry's size and type.
+        if moov.get(db.saturating_add(12)..db.saturating_add(16)) != Some(b"CTMD") {
+            continue;
+        }
+        let (zb, _) = path(&moov, sb, se, b"stsz")?;
+        let fixed = be_u32(&moov, zb.saturating_add(4))?;
+        let len = if fixed != 0 {
+            fixed
+        } else {
+            be_u32(&moov, zb.saturating_add(12))?
+        };
+        let offset = if let Some((cb, _)) = path(&moov, sb, se, b"co64") {
+            let hi = u64::from(be_u32(&moov, cb.saturating_add(8))?);
+            let lo = u64::from(be_u32(&moov, cb.saturating_add(12))?);
+            (hi << 32) | lo
+        } else {
+            let (cb, _) = path(&moov, sb, se, b"stco")?;
+            u64::from(be_u32(&moov, cb.saturating_add(8))?)
+        };
+        return (len > 0 && len <= 4 << 20).then_some((offset, u64::from(len)));
+    }
+    None
+}
+
+/// Canon's camera-info blocks from a CR3 timed-metadata sample, joined. The sample holds
+/// TIFF-format records; any with a camera-info entry contribute it.
+pub fn cr3_metadata_block(ctmd: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    let mut found = 0;
+    while found < 8
+        && let Some(i) = ctmd
+            .get(at..)
+            .and_then(|rest| rest.windows(4).position(|w| w == b"II*\0"))
+    {
+        let start = at + i;
+        if let Some(b) =
+            exifinfo::canon_camera_info(ctmd.get(start..).unwrap_or_default()).maker_block
+        {
+            out.extend_from_slice(&b);
+            found += 1;
+        }
+        at = start + 4;
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// EXIF from a Minolta MRW's `TTW` block, which is a TIFF.
 fn mrw_meta(d: &[u8]) -> Meta {
     let data_start = be_u32(d, 4)

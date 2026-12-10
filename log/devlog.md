@@ -24,3 +24,4 @@ Append-only. One entry per session: date, what changed, what's next.
 - Released v0.1.0 (notarised Mac build added by hand). The release workflow no longer builds for Mac, since that build must be signed and notarised locally.
 - Results hide files still on the card (not deleted) by default; a link shows them.
 - Lost CR3s get the camera's own name (e.g. 2I8A1195.CR3) by learning where the camera keeps its count from named photos on the same drive. Works on EOS R6 Mark III; EOS R5 keeps its count in the timed-metadata track, not yet read.
+- v0.2.0: EOS R5 numbering from the CR3 timed-metadata track; byte-by-byte scan for JPEGs partway through a block (raw previews whose file start was lost); split-JPEG repair by gap carving with restart-marker checks; the engine now keeps damaged files so they can be repaired or shown under "Might not open".

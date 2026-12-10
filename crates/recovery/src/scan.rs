@@ -324,7 +324,7 @@ fn run(
             source: worker_source,
             stage: options.work_dir.join("staging").join("found"),
             only_types: options.only_types.clone(),
-            keep_corrupted: false,
+            keep_corrupted: true,
         };
         match CarveProcess::start(&options.worker_exe, &config, move |m| {
             let _ = msg_tx.send(m);
@@ -341,6 +341,8 @@ fn run(
                 }
                 let mut best = names_share;
                 let mut folders: BTreeSet<u64> = BTreeSet::new();
+                let mut jpegs: BTreeSet<u64> = BTreeSet::new();
+                let mut damaged_jpegs: Vec<Found> = Vec::new();
                 let mut carved_at: HashMap<u64, Found> = HashMap::new();
                 for msg in msg_rx {
                     match msg {
@@ -401,9 +403,13 @@ fn run(
                             if let Some(o) = f.first_offset() {
                                 carved_at.insert(o, f.clone());
                             }
+                            if f.ext == "jpg" && f.verdict != Verdict::OpensFine {
+                                damaged_jpegs.push(f.clone());
+                            }
                             let _ = tx.send(ScanEvent::Updated(Box::new(f)));
                         }
                         WorkerMsg::Folders(marks) => folders.extend(marks),
+                        WorkerMsg::Jpegs(marks) => jpegs.extend(marks),
                         WorkerMsg::BadAreas(areas) => {
                             for (offset, len) in areas {
                                 let _ = tx.send(ScanEvent::ReadError { offset, len });
@@ -460,6 +466,32 @@ fn run(
                         &folders,
                         &cancelled,
                         &mut on_named,
+                    );
+                }
+                // Photos saved in two pieces: put them back together.
+                for f in damaged_jpegs {
+                    if flags.stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    let Some(o) = f.first_offset() else { continue };
+                    let data = read_at_most(source.as_ref(), o, crate::hidden::MAX_LEN);
+                    if let Some(fixed) =
+                        rejoin(source.as_ref(), &data, o, f.id, &options.inspector, &thumbs)
+                    {
+                        let _ = tx.send(ScanEvent::Updated(Box::new(fixed)));
+                    }
+                }
+                // Pictures partway through a block, which the deep search can't see.
+                if !jpegs.is_empty() && !flags.stop.load(Ordering::SeqCst) {
+                    find_hidden_jpegs(
+                        source.as_ref(),
+                        &jpegs,
+                        &claimed,
+                        &next_id,
+                        &options.inspector,
+                        &thumbs,
+                        &flags.stop,
+                        &tx,
                     );
                 }
             }
@@ -586,6 +618,12 @@ fn check_from_source(
             let _ = std::fs::remove_file(&peek);
         }
     }
+    if f.ext == "cr3"
+        && let Some(photo) = result.1.as_mut()
+    {
+        // Some cameras keep their counts in the timed-metadata sample near the end.
+        add_cr3_metadata(source, f, &data, photo);
+    }
     if partial && matches!(result.0, Verdict::PartlyDamaged(_)) {
         // We only read the start, so a missing end proves nothing.
         result.0 = if result.2.is_some() {
@@ -595,6 +633,155 @@ fn check_from_source(
         };
     }
     apply(f, result);
+}
+
+/// Measures each JPEG mark no found file covers, and offers the full-size pictures that open
+/// (see [`crate::hidden`]).
+#[allow(clippy::too_many_arguments)]
+fn find_hidden_jpegs(
+    source: &dyn BlockSource,
+    marks: &BTreeSet<u64>,
+    claimed: &Mutex<Claimed>,
+    next_id: &AtomicU64,
+    inspector: &Inspector,
+    thumbs: &Path,
+    stop: &AtomicBool,
+    tx: &Sender<ScanEvent>,
+) {
+    use crate::hidden::{FIRST_READ, MAX_LEN, MIN_SIDE, Measure, extent};
+    let mut covered_until = 0u64;
+    for &o in marks {
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        // Inside a picture already offered (its own small preview, say), or a found file.
+        if o < covered_until || claimed.lock().map(|c| c.contains(o)).unwrap_or(true) {
+            continue;
+        }
+        let mut data = read_at_most(source, o, FIRST_READ);
+        let mut m = extent(&data);
+        if m == Measure::Short {
+            data = read_at_most(source, o, MAX_LEN);
+            m = extent(&data);
+        }
+        let f = match m {
+            Measure::Whole(e) => {
+                if e.width.min(e.height) < MIN_SIDE {
+                    continue;
+                }
+                let id = next_id.fetch_add(1, Ordering::SeqCst);
+                let run = Run {
+                    offset: o,
+                    len: e.len,
+                };
+                let mut f = carved(id, "jpg", e.len, vec![run]);
+                check_from_source(&mut f, source, inspector, thumbs);
+                if f.verdict != Verdict::OpensFine || f.thumb.is_none() {
+                    if let Some(t) = &f.thumb {
+                        let _ = std::fs::remove_file(t);
+                    }
+                    continue;
+                }
+                f
+            }
+            // Perhaps saved in two pieces.
+            Measure::Bad => {
+                if (data.len() as u64) < MAX_LEN {
+                    data = read_at_most(source, o, MAX_LEN);
+                }
+                let id = next_id.fetch_add(1, Ordering::SeqCst);
+                match rejoin(source, &data, o, id, inspector, thumbs) {
+                    Some(f) => f,
+                    None => continue,
+                }
+            }
+            Measure::Short => continue,
+        };
+        if let Ok(mut c) = claimed.lock() {
+            if c.contains(o) {
+                continue;
+            }
+            c.claim(&f.runs);
+        }
+        covered_until = f.runs.last().map_or(o, |r| r.offset.saturating_add(r.len));
+        let _ = tx.send(ScanEvent::Found(Box::new(f)));
+    }
+}
+
+/// Bytes from the drive at `offset`, up to `len`.
+fn read_at_most(source: &dyn BlockSource, offset: u64, len: u64) -> Vec<u8> {
+    let Ok(n) = usize::try_from(len.min(source.len().saturating_sub(offset))) else {
+        return Vec::new();
+    };
+    let mut buf = vec![0u8; n];
+    match source.read_at(offset, &mut buf) {
+        Ok(got) => {
+            buf.truncate(got);
+            buf
+        }
+        Err(_) => Vec::new(),
+    }
+}
+
+/// The step, in bytes, between places a second piece may start. Every common card cluster
+/// size is a multiple of it.
+const PIECE_STEP: usize = 4096;
+
+/// Tries to put back together a JPEG that starts at `offset` (with `data` read from there)
+/// and was saved in two pieces. Returns the file, with id `id`, if the rebuilt picture opens
+/// fine.
+fn rejoin(
+    source: &dyn BlockSource,
+    data: &[u8],
+    offset: u64,
+    id: u64,
+    inspector: &Inspector,
+    thumbs: &Path,
+) -> Option<Found> {
+    let p = crate::repair::two_pieces(data, PIECE_STEP)?;
+    let first = Run {
+        offset,
+        len: u64::try_from(p.cut).ok()?,
+    };
+    let second = Run {
+        offset: offset.checked_add(u64::try_from(p.resume).ok()?)?,
+        len: u64::try_from(p.end.checked_sub(p.resume)?).ok()?,
+    };
+    let size = first.len.checked_add(second.len)?;
+    let mut f = carved(id, "jpg", size, vec![first, second]);
+    check_from_source(&mut f, source, inspector, thumbs);
+    (f.verdict == Verdict::OpensFine && f.thumb.is_some()).then_some(f)
+}
+
+/// Adds the camera-info blocks from a CR3's timed-metadata sample to `photo`'s maker block,
+/// reading them from the drive when they lie past `head`.
+fn add_cr3_metadata(
+    source: &dyn BlockSource,
+    f: &Found,
+    head: &[u8],
+    photo: &mut crate::model::PhotoInfo,
+) {
+    let Some((offset, len)) = crate::preview::cr3_metadata_track(head) else {
+        return;
+    };
+    let in_head = usize::try_from(offset)
+        .ok()
+        .zip(usize::try_from(offset.saturating_add(len)).ok())
+        .and_then(|(a, b)| head.get(a..b));
+    let ctmd = match in_head {
+        Some(b) => b.to_vec(),
+        None => read_found_at(source, f, offset, len),
+    };
+    let Some(extra) = crate::preview::cr3_metadata_block(&ctmd) else {
+        return;
+    };
+    let mut block = photo
+        .maker_block
+        .as_deref()
+        .map(<[u8]>::to_vec)
+        .unwrap_or_default();
+    block.extend_from_slice(&extra);
+    photo.maker_block = Some(std::sync::Arc::from(block.as_slice()));
 }
 
 /// How much of a video's end goes into its stand-in file (see [`check_from_source`]).

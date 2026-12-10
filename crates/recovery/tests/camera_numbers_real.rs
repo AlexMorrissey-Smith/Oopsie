@@ -1,10 +1,10 @@
-//! Checks camera-number learning against real camera files (passes on an EOS R6 Mark III; an
-//! EOS R5 keeps its count elsewhere and gets no names yet). Set `OOPSIE_CAMERA_DIR` to a
+//! Checks camera-number learning against real camera files (checked on an EOS R6 Mark III and
+//! an EOS R5). Set `OOPSIE_CAMERA_DIR` to a
 //! folder of photos straight off a card; the test is skipped when it isn't set.
 
 use oopsie_recovery::camera_numbers::CameraNumbers;
 use oopsie_recovery::model::{Found, Kind, Origin, Verdict};
-use oopsie_recovery::preview::inspect;
+use oopsie_recovery::preview::{cr3_metadata_block, cr3_metadata_track, inspect};
 
 #[test]
 fn real_files_name_themselves_from_their_count() {
@@ -22,7 +22,16 @@ fn real_files_name_themselves_from_their_count() {
     paths.sort();
     for (i, p) in paths.iter().take(12).enumerate() {
         let data = std::fs::read(p).unwrap();
-        let ins = inspect(&data, Some(p), "cr3", &tmp.path().join(format!("{i}.jpg")));
+        let mut ins = inspect(&data, Some(p), "cr3", &tmp.path().join(format!("{i}.jpg")));
+        // As the scan does: add the timed-metadata sample's maker notes.
+        if let (Some(photo), Some((off, len))) = (ins.photo.as_mut(), cr3_metadata_track(&data)) {
+            let ctmd = &data[off as usize..(off + len) as usize];
+            if let Some(extra) = cr3_metadata_block(ctmd) {
+                let mut b = photo.maker_block.as_deref().unwrap_or_default().to_vec();
+                b.extend_from_slice(&extra);
+                photo.maker_block = Some(b.as_slice().into());
+            }
+        }
         files.push(Found {
             id: i as u64,
             name: p.file_name().unwrap().to_string_lossy().into(),

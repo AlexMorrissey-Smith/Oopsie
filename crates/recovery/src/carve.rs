@@ -86,6 +86,9 @@ pub enum WorkerMsg {
     /// ([`crate::fs::looks_like_folder`]). Used afterwards to bring back original names from
     /// anywhere on the drive without a separate pass over it.
     Folders(Vec<u64>),
+    /// Places that look like the start of a JPEG, at any byte ([`crate::hidden`]). Used
+    /// afterwards to find pictures the deep search can't see.
+    Jpegs(Vec<u64>),
     /// The carve ended.
     Done {
         /// True if every pass ran to the end.
@@ -151,10 +154,15 @@ struct Controls {
 /// folder-like sectors is not a camera card).
 const MAX_FOLDER_MARKS: usize = 2_000_000;
 
+/// The most JPEG marks one worker keeps.
+const MAX_JPEG_MARKS: usize = 4_000_000;
+
 struct Adapter<'a> {
     source: &'a dyn BlockSource,
     /// Folder marks not yet sent, and how many were found in all.
     folders: std::sync::Mutex<(Vec<u64>, usize)>,
+    /// JPEG marks not yet sent, and how many were found in all.
+    jpegs: std::sync::Mutex<(Vec<u64>, usize)>,
 }
 
 impl CarveSource for Adapter<'_> {
@@ -166,7 +174,9 @@ impl CarveSource for Adapter<'_> {
     }
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.source.read_at(offset, buf)?;
-        self.mark_folders(offset, buf.get(..n).unwrap_or_default());
+        let data = buf.get(..n).unwrap_or_default();
+        self.mark_folders(offset, data);
+        self.mark_jpegs(offset, data);
         Ok(n)
     }
 }
@@ -197,6 +207,29 @@ impl Adapter<'_> {
         }
     }
 
+    /// Notes every place in `data` (read at `offset`) that looks like a JPEG start.
+    fn mark_jpegs(&self, offset: u64, data: &[u8]) {
+        let mut found: Vec<u64> = crate::hidden::starts(data)
+            .map(|i| offset + i as u64)
+            .collect();
+        if found.is_empty() {
+            return;
+        }
+        if let Ok(mut j) = self.jpegs.lock() {
+            let room = MAX_JPEG_MARKS.saturating_sub(j.1);
+            found.truncate(room);
+            j.1 += found.len();
+            j.0.extend(found);
+        }
+    }
+
+    fn take_jpegs(&self) -> Vec<u64> {
+        self.jpegs
+            .lock()
+            .map(|mut j| std::mem::take(&mut j.0))
+            .unwrap_or_default()
+    }
+
     fn take_folders(&self) -> Vec<u64> {
         self.folders
             .lock()
@@ -219,6 +252,10 @@ impl Reporter<'_> {
         let marks = self.adapter.take_folders();
         if !marks.is_empty() {
             let _ = send(self.out, &WorkerMsg::Folders(marks));
+        }
+        let marks = self.adapter.take_jpegs();
+        if !marks.is_empty() {
+            let _ = send(self.out, &WorkerMsg::Jpegs(marks));
         }
     }
 
@@ -323,6 +360,7 @@ fn run_worker(config: &WorkerConfig, control: &Controls, out: &mut dyn Write) ->
     let adapter = Adapter {
         source,
         folders: std::sync::Mutex::new((Vec::new(), 0)),
+        jpegs: std::sync::Mutex::new((Vec::new(), 0)),
     };
     let mut reporter = Reporter {
         out,
