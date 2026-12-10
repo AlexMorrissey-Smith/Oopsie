@@ -11,6 +11,7 @@
     clippy::unreachable
 )]
 
+pub mod camera_numbers;
 pub mod carve;
 pub mod device;
 pub mod drives;

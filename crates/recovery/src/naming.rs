@@ -33,6 +33,9 @@ pub fn file_name(file: &Found) -> String {
     if file.name_is_original && !file.name.is_empty() {
         return sanitize(&file.name);
     }
+    if let Some(name) = file.photo.as_ref().and_then(|p| p.camera_name.as_deref()) {
+        return sanitize(name);
+    }
     if let Some(taken) = file.photo.as_ref().and_then(|p| p.taken.as_deref())
         && let Some(stamp) = stamp(taken)
     {

@@ -119,6 +119,8 @@ pub struct App {
     look_window: Option<std::process::Child>,
     /// Files found, by id.
     pub found: BTreeMap<u64, Found>,
+    /// Learns each camera's own file numbering from named photos, to name lost ones.
+    pub camera_numbers: oopsie_recovery::camera_numbers::CameraNumbers,
     /// Fraction of the drive looked through.
     pub fraction: f64,
     /// Where the scan is reading.
@@ -223,6 +225,7 @@ impl App {
             look_asked: None,
             look_window: None,
             found: BTreeMap::new(),
+            camera_numbers: Default::default(),
             fraction: 0.0,
             offset: 0,
             total: 0,
@@ -536,7 +539,16 @@ impl App {
                 if let Some(t) = &f.thumb {
                     self.thumbs.want(f.id, t.clone());
                 }
-                self.found.insert(f.id, *f);
+                let mut f = *f;
+                if self.camera_numbers.learn(&f) {
+                    // Now Oopsie knows where this camera keeps its count: name the lost photos
+                    // already found.
+                    for other in self.found.values_mut() {
+                        self.camera_numbers.apply(other);
+                    }
+                }
+                self.camera_numbers.apply(&mut f);
+                self.found.insert(f.id, f);
             }
             ScanEvent::ReadError { offset, len } => {
                 self.bad_areas += 1;
@@ -757,6 +769,7 @@ impl App {
     fn reset_scan(&mut self) {
         self.job = None;
         self.found.clear();
+        self.camera_numbers = Default::default();
         self.fraction = 0.0;
         self.offset = 0;
         self.total = self.chosen.as_ref().map_or(0, |d| d.size);

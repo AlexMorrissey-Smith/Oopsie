@@ -528,7 +528,8 @@ const CANON_UUID: [u8; 16] = [
     0x85, 0xC0, 0xB6, 0x87, 0x82, 0x0F, 0x11, 0xE0, 0x81, 0x11, 0xF4, 0xCE, 0x46, 0x2B, 0x6A, 0x48,
 ];
 
-/// EXIF from a CR3's `CMT1` (main IFD) and `CMT2` (EXIF IFD) blocks.
+/// EXIF from a CR3's `CMT1` (main IFD) and `CMT2` (EXIF IFD) blocks, and Canon's camera info
+/// from `CMT3` (maker notes).
 fn cr3_meta(moov: &[u8]) -> Meta {
     let mut meta = Meta::default();
     for b in isobmff::children(moov, 0, moov.len()) {
@@ -539,10 +540,14 @@ fn cr3_meta(moov: &[u8]) -> Meta {
             continue;
         }
         for c in isobmff::children(moov, body.saturating_add(16), end) {
-            if matches!(&c.typ, b"CMT1" | b"CMT2")
-                && let (Ok(s), Ok(e)) = (usize::try_from(c.body), usize::try_from(c.end))
-            {
-                meta.merge(exifinfo::from_tiff(moov.get(s..e).unwrap_or_default()));
+            let (Ok(s), Ok(e)) = (usize::try_from(c.body), usize::try_from(c.end)) else {
+                continue;
+            };
+            let block = moov.get(s..e).unwrap_or_default();
+            match &c.typ {
+                b"CMT1" | b"CMT2" => meta.merge(exifinfo::from_tiff(block)),
+                b"CMT3" => meta.merge(exifinfo::canon_camera_info(block)),
+                _ => {}
             }
         }
     }

@@ -111,6 +111,14 @@ pub struct PhotoInfo {
     pub height: Option<u32>,
     /// The camera's own file number, when it can be found.
     pub file_number: Option<u32>,
+    /// The name the camera gave the file, rebuilt from its own file number when the original
+    /// name is lost (see [`crate::camera_numbers`]).
+    #[serde(default)]
+    pub camera_name: Option<String>,
+    /// The camera maker's private information block, kept while scanning so a lost photo's
+    /// own number can be found in it. Not saved.
+    #[serde(skip)]
+    pub maker_block: Option<std::sync::Arc<[u8]>>,
 }
 
 /// One file Oopsie found.

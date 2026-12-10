@@ -20,6 +20,8 @@ pub(crate) struct Meta {
     pub height: Option<u32>,
     /// EXIF orientation, 1 to 8.
     pub orientation: Option<u8>,
+    /// The maker's private information block (Canon's camera info).
+    pub maker_block: Option<std::sync::Arc<[u8]>>,
 }
 
 impl Meta {
@@ -33,6 +35,7 @@ impl Meta {
             self.height = other.height;
         }
         fill(&mut self.orientation, other.orientation);
+        fill(&mut self.maker_block, other.maker_block);
     }
 
     /// True when orientation turns the picture a quarter turn, swapping width and height.
@@ -55,6 +58,8 @@ impl Meta {
             width,
             height,
             file_number: None,
+            camera_name: None,
+            maker_block: self.maker_block,
         };
         (info != PhotoInfo::default()).then_some(info)
     }
@@ -87,6 +92,33 @@ pub(crate) fn from_tiff(tiff: &[u8]) -> Meta {
             .distill_partial_result(|_| {})
             .map(|exif| read(&exif))
             .unwrap_or_default(),
+    }
+}
+
+/// Largest maker block kept. Canon's camera info is a few KB.
+const MAX_MAKER_BLOCK: usize = 64 << 10;
+
+/// Reads Canon's camera-info block (tag 0x000D) from a CR3's `CMT3` maker-note TIFF.
+pub(crate) fn canon_camera_info(tiff: &[u8]) -> Meta {
+    let copy = tiff
+        .get(..tiff.len().min(MAX_TIFF_COPY))
+        .unwrap_or_default()
+        .to_vec();
+    let exif = match Reader::new().continue_on_error(true).read_raw(copy) {
+        Ok(exif) => Some(exif),
+        Err(e) => e.distill_partial_result(|_| {}).ok(),
+    };
+    let block = exif
+        .as_ref()
+        .and_then(|exif| match &field(exif, 0x000D)?.value {
+            Value::Undefined(b, _) if !b.is_empty() && b.len() <= MAX_MAKER_BLOCK => {
+                Some(std::sync::Arc::from(b.as_slice()))
+            }
+            _ => None,
+        });
+    Meta {
+        maker_block: block,
+        ..Meta::default()
     }
 }
 
@@ -155,6 +187,7 @@ fn read(exif: &Exif) -> Meta {
         orientation: uint(exif, 0x0112)
             .and_then(|o| u8::try_from(o).ok())
             .filter(|o| (1..=8).contains(o)),
+        maker_block: None,
     }
 }
 

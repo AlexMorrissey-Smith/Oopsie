@@ -346,7 +346,8 @@ fn files_still_on_the_card_are_hidden_until_asked_for() {
     assert!(!h.state().picked.contains(&41));
     h.state_mut().picked.clear();
 
-    h.get_by_label("Also show the 1 file still on the card").click();
+    h.get_by_label("Also show the 1 file still on the card")
+        .click();
     h.step();
     h.step();
     assert!(h.state().show_on_card);
